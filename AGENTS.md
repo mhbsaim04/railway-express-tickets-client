@@ -8,7 +8,7 @@
 - Frontend: Next.js 15 (App Router), TypeScript, shadcn/ui — lives in `/client`.
 - Backend: Express + native MongoDB driver — single `/server/index.js` (ESM, top-level await for Mongo connection).
 - Auth: Better Auth with JWT (jose for JWKS verification, session-collection fallback).
-- Payments: Stripe Checkout.
+- Payments: SSLCommerz Checkout.
 - Deploy: Vercel.
 
 ## Repo Layout
@@ -26,7 +26,7 @@
 - Server entry uses top-level await to establish Mongo connection before listening.
 - Use native Mongo driver (no Mongoose).
 - Auth: Better Auth JWT; verify via jose JWKS; fall back to session collection when JWKS unavailable.
-- Payments: Stripe Checkout sessions; webhook handler verifies signature.
+- Payments: SSLCommerz Checkout sessions; IPN handler verifies transaction.
 - Keep `/server/index.js` as the single entry; modularize via imported modules if needed.
 
 ## Dev Commands
@@ -37,7 +37,8 @@
 ## Environment
 - `MONGODB_URI` — non-SRV locally.
 - `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`
-- `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`
+- `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_LIVE`
+- `SSLCOMMERZ_IPN_URL` (or webhook/IPN callback)
 - `NEXT_PUBLIC_API_URL`
 
 ## Notes for Agents
