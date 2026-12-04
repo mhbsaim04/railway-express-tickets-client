@@ -112,12 +112,12 @@ sequenceDiagram
   DB-->>A: results
   A-->>W: list
   P->>W: Select seats
-  W->>A: POST /holds
-  A->>DB: atomic hold seats
+  W->>A: POST /bookings + Idempotency-Key
+  A->>DB: atomic hold seats + create booking
   DB-->>A: ok
-  A-->>W: holdId + expiry
+  A-->>W: bookingId + pnr + holdExpiresAt
   P->>W: Checkout
-  W->>A: POST /payments/initiate
+  W->>A: POST /api/payments/checkout
   A->>G: create session
   G-->>A: redirectUrl
   A-->>W: redirectUrl

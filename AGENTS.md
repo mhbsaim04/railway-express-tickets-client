@@ -12,8 +12,10 @@
 - Deploy: Vercel.
 
 ## Repo Layout
-- `/client` — Next.js app.
-- `/server` — Express API (`index.js` single entry).
+- `/client` — Next.js app (`src/app` routes, `src/components`, `src/features`, `src/services`).
+- `/server` — Express API (`index.js` single entry, `app.js`, `modules/`, `db/`).
+- `/docs` — product, architecture, and planning documents.
+- Module conventions: `server/modules/README.md`.
 - Shared types: keep in `/client` or `/server` as needed (no monorepo tooling).
 
 ## MongoDB (IMPORTANT)
@@ -37,12 +39,38 @@
 ## Environment
 - `MONGODB_URI` — non-SRV locally.
 - `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`
-- `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_LIVE`
+- `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_SANDBOX`
 - `SSLCOMMERZ_IPN_URL` (or webhook/IPN callback)
-- `NEXT_PUBLIC_API_URL`
+- `API_ORIGIN` (client rewrite target; same-origin `/api` in the browser)
 
 ## Notes for Agents
 - Do not introduce Mongoose or Prisma.
 - Do not switch to SRV Mongo URIs in local config.
 - Prefer editing existing files over creating new abstractions.
 - Keep changes minimal and aligned with the single-`index.js` server pattern.
+
+
+## Project Planning and Progress Management
+
+Before implementing any feature:
+1. Read the relevant project requirements and architecture documents.
+2. Read `/docs/planning/dependency_map.md`.
+3. Read `/docs/planning/epics.md` and `/docs/planning/milestones.md`.
+4. Find the relevant task in `/docs/planning/task_breakdown.md`.
+5. Check whether its dependencies are completed.
+
+During implementation:
+- Work on one bounded task at a time.
+- Do not start blocked tasks.
+- Do not silently change approved requirements.
+- Update task status when work starts, becomes blocked, or is completed.
+- Record newly discovered dependencies and risks.
+- Update the project timeline when significant changes affect estimates.
+
+After implementation:
+- Run relevant tests and checks.
+- Mark a task Completed only after its acceptance criteria pass.
+- Update related documentation.
+- Report completed tasks, changed files, test results, and remaining blockers.
+
+Never mark an entire milestone complete while its required tasks or verification criteria remain incomplete.

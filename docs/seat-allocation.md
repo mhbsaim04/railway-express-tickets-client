@@ -1,12 +1,14 @@
 # Seat Allocation System — Concurrency Design (MongoDB)
 
+> **Implementation note (superseded locking algorithm):** The “query for overlaps, then insert a hold” approach described below is not sufficient under MongoDB snapshot isolation: two transactions can each see no overlap and insert different hold documents, so both commit. The approved design is the per-`(scheduleId, seatId)` `seat_inventory` document with atomic conditional interval updates described in `docs/architecture.md` §6.3 and `docs/database-design.md` §7. Use this document for goals, state transitions, and test cases; use those documents for the locking algorithm and schema.
+
 ## Goal
 Prevent double booking while allowing temporary holds and segment-aware reuse, using only atomic MongoDB operations.
 
-## Data Model (relevant)
-- `seats`: `{ _id, scheduleId, coachId, seatNumber, class }`
-- `seatReservations`: `{ _id, seatId, scheduleId, fromIdx, toIdx, status: held|confirmed|expired|cancelled, heldBy, heldUntil, bookingId, version }`
-- `bookings`: `{ _id, pnr, userId, scheduleId, seats[], status, paymentStatus, holdExpiresAt }`
+## Data Model (relevant, superseded)
+- `seats`: physical stock only — `{ _id, trainId, coachId, seatNumber, class, position }`
+- `seatReservations` (superseded): the implemented model is `seat_inventory` with `intervals[]`; see `docs/database-design.md` §7.
+- `bookings`: `{ _id, pnr, userId, scheduleId, segments[], status, paymentStatus, holdExpiresAt }`
 
 ## Concurrency Strategy
 1. **Atomic conditional update** as the primary guard: use `findOneAndUpdate` with a filter requiring the seat to be free for the requested segment. No read-modify-write in app code.
