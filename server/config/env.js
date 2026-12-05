@@ -30,7 +30,7 @@ const schema = z.object({
   MONGODB_DB: z.string().min(1).default("railway_express"),
   MONGODB_MAX_POOL_SIZE: z.coerce.number().int().min(1).max(50).default(10),
 
-  CLIENT_ORIGIN: z.string().url().default("http://localhost:3000"),
+  APP_ORIGIN: z.string().url().default("http://localhost:3000"),
 
   BETTER_AUTH_SECRET: z.preprocess(
     (value) => (value === "" ? undefined : value),

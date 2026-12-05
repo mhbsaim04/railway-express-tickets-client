@@ -689,6 +689,7 @@ Environment separation:
 | Variable | Where | Sandbox / Preview | Production |
 |---|---|---|---|
 | `MONGODB_URI` | `server` | Non-SRV local or Atlas dev | Atlas production, SRV allowed |
+| `APP_ORIGIN` | `server` (CORS allowlist, trusted origin) | `http://localhost:3000` or stable preview alias | `https://app.example.com` |
 | `BETTER_AUTH_URL` | `server` | Stable app origin (or stable preview alias) | `https://app.example.com` |
 | `BETTER_AUTH_SECRET` | `server` | Dev secret | Strong production secret |
 | `SSLCOMMERZ_IS_SANDBOX` | `server` | `true` | `false` |
