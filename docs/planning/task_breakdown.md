@@ -1,6 +1,6 @@
 # Task Breakdown — Railway Express Tickets
 
-Status: planning artifact. The client and server scaffolds exist. Seven implementation tasks are **In Progress**; the rest are **Not Started**. Documentation tasks are marked **Completed** only where the artifact exists and was structurally verified; approval is still a separate task.
+Status: planning artifact. The client and server scaffolds exist. Twelve implementation tasks are **In Progress**; the rest are **Not Started**. Documentation tasks are marked **Completed** only where the artifact exists and was structurally verified; approval is still a separate task.
 
 ## Conventions
 
@@ -30,7 +30,7 @@ Epic objectives, scope, dependencies, and exit criteria are in `docs/planning/ep
 | EP-09 | IPN, Validation, and Confirmation | MS-06 |
 | EP-10 | Tickets, Confirmation, and Customer Bookings | MS-07 |
 | EP-11 | Admin Backend Operations | MS-08 |
-| EP-12 | Admin Console and TTE | MS-08 |
+| EP-12 | Admin Console and Operator | MS-08 |
 | EP-13 | QA, Security, and Deployment | MS-09 |
 
 ## Task index
@@ -48,7 +48,7 @@ Epic objectives, scope, dependencies, and exit criteria are in `docs/planning/ep
 | Testing and deployment | `QA-001`–`QA-018` | 18 | MS-02–MS-09 |
 | **Total** | | **148** | |
 
-141 tasks are implementation work and remain **Not Started**. The 7 planning tasks record the current documentation state only.
+141 tasks are implementation work: 12 are **In Progress** and 129 remain **Not Started**. The 7 planning tasks record the current documentation state only.
 
 ---
 
@@ -118,7 +118,7 @@ Epic objectives, scope, dependencies, and exit criteria are in `docs/planning/ep
 | BE-021 | Implement journey detail and seat availability | Return stops, timings, class fares, coach summaries, and per-seat states for a segment | EP-05 / MS-04 | BE-020, DB-004 | P0 | 0.75d | `server/services/search.js` | Seat states match the interval invariant; expired holds read as available; a missing schedule returns `404` | Integration tests with held, booked, expired, and free seats | Not Started |
 | BE-022 | Generate the ticket PDF and QR | Render a confirmed booking as a PDF with PNR, journey, passengers, and a QR pointing at the validation route | EP-10 / MS-07 | BE-011, PAY-017 | P0 | 1.0d | `server/services/tickets.js` | PDF opens and contains the PNR; QR resolves to the documented validation URL; non-confirmed bookings are refused | PDF text extraction test; QR decode test; bundle-size check | Not Started |
 | BE-023 | Implement the ticket download endpoint | Stream the PDF to the owner or an admin and refuse non-confirmed bookings | EP-10 / MS-07 | BE-022, AUTH-006 | P0 | 0.5d | `server/routes/tickets.js` | Owner and admin succeed; another passenger gets `404`; a held booking gets `409 TICKET_NOT_READY` | Integration tests for owner, admin, foreign user, and held booking | Not Started |
-| BE-024 | Implement TTE ticket validation | Allow TTE and admin to validate a PNR and return status, journey, and seat details | EP-10 / MS-07 | BE-023, AUTH-006 | P0 | 0.5d | `server/routes/tickets.js` | Unknown PNR returns `404 INVALID_TICKET`; passenger role returns `403`; cancelled and confirmed bookings are distinguishable | Integration tests for each role and booking state | Not Started |
+| BE-024 | Implement Operator ticket validation | Allow Operator and admin to validate a PNR and return status, journey, and seat details | EP-10 / MS-07 | BE-023, AUTH-006 | P0 | 0.5d | `server/routes/tickets.js` | Unknown PNR returns `404 INVALID_TICKET`; passenger role returns `403`; cancelled and confirmed bookings are distinguishable | Integration tests for each role and booking state | Not Started |
 | BE-025 | Implement the outbox worker | Lease due jobs, execute ticket email, refund, and admin alert handlers, and record dedupe keys | EP-10 / MS-07 | PAY-017, PAY-023 | P0 | 1.0d | `server/jobs/outbox.js` | A job is delivered at least once with one visible effect; a killed worker retries after lease expiry; terminal failures raise an alert | Integration tests for success, duplicate enqueue, retry, and lease expiry | Not Started |
 | BE-026 | Add the email adapter and ticket template | Provide a log or sandbox adapter for MVP and a ticket-delivery template | EP-10 / MS-07 | BE-025 | P1 | 0.5d | `server/services/email.js` | Sandbox adapter records the message without sending; template includes PNR and the download route; no secrets or identity numbers are logged | Unit test renders the template; manual sandbox check | Not Started |
 | BE-027 | Export contract fixtures for API tests | Produce request and response fixtures that match the API specification examples | EP-13 / MS-09 | BE-020, BOOK-005, PAY-009 | P2 | 0.5d | `server/contract/` | Fixtures cover success and error envelopes for search, booking, and checkout | Contract suite consumes the fixtures | Not Started |
@@ -148,15 +148,15 @@ These tasks create collections, validators, indexes, and seed data. They do not 
 
 | ID | Title | Description | Epic/MS | Deps | Pri | Effort | Files / Modules | Acceptance criteria | Testing requirements | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| AUTH-001 | Configure the Better Auth instance | Create the server instance with the Mongo adapter, JWT plugin, base URL, and trusted origins | EP-03 / MS-03 | BE-003, BE-001 | P0 | 1.0d | `server/auth/index.js` | The instance starts against the test database; the base URL matches the environment; trusted origins are explicit | Integration test boots the instance and reads configuration | Not Started |
-| AUTH-002 | Map auth collections and the role field | Map `users`, `sessions`, `accounts`, `verifications`, and `jwks`; make `role` server-owned | EP-03 / MS-03 | AUTH-001, DB-001 | P0 | 0.75d | `server/auth/index.js` | Sign-up creates a user with role `passenger`; a client cannot set `role`; ObjectId generation is consistent | Model-mapping tests and a privilege-escalation attempt | Not Started |
-| AUTH-003 | Mount auth before the JSON parser | Mount `/api/auth/*` before `express.json()` and preserve cookies through the Next rewrite | EP-03 / MS-03 | AUTH-001, BE-002 | P0 | 0.5d | `server/app.js`, `client/next.config.*` | Auth routes parse their own bodies; a form-encoded request is not rejected; the session cookie survives the rewrite | Integration test for auth and form bodies; manual cookie check in preview | Not Started |
+| AUTH-001 | Configure the Better Auth instance | Create the server instance with the Mongo adapter, JWT plugin, base URL, and trusted origins | EP-03 / MS-03 | BE-003, BE-001 | P0 | 1.0d | `server/src/auth/auth.ts`, `server/src/config/db.ts` | The instance starts against the test database; the base URL matches the environment; trusted origins are explicit | Integration test boots the instance and reads configuration | In Progress |
+| AUTH-002 | Map auth collections and the role field | Map `users`, `sessions`, `accounts`, `verifications`, and `jwks`; make `role` server-owned | EP-03 / MS-03 | AUTH-001, DB-001 | P0 | 0.75d | `server/src/auth/auth.ts` | Sign-up creates a user with role `passenger`; a client cannot set `role`; ObjectId generation is consistent | Model-mapping tests and a privilege-escalation attempt | In Progress |
+| AUTH-003 | Mount auth before the JSON parser | Mount `/api/auth/*` before `express.json()` and preserve cookies through the Next rewrite | EP-03 / MS-03 | AUTH-001, BE-002 | P0 | 0.5d | `server/src/app.ts`, `client/next.config.ts` | Auth routes parse their own bodies; a form-encoded request is not rejected; the session cookie survives the rewrite | Integration test for auth and form bodies; manual cookie check in preview | In Progress |
 | AUTH-004 | Implement JWT and JWKS verification | Verify Bearer tokens with `jose`, cache the key set, and reject invalid claims | EP-03 / MS-03 | AUTH-001 | P0 | 1.0d | `server/auth/verify.js` | Valid tokens pass; expired, wrong issuer, wrong audience, and unknown key id return `401 UNAUTHENTICATED` | Unit and integration tests for each failure mode | Not Started |
 | AUTH-005 | Implement session-collection fallback | Fall back to the session document when JWKS is unavailable or cold | EP-03 / MS-03 | AUTH-004 | P0 | 0.5d | `server/auth/verify.js` | A valid session authenticates during a forced JWKS outage; an expired session does not | Integration test with JWKS stubbed to fail | Not Started |
-| AUTH-006 | Implement RBAC and admin re-read | Gate routes by role, re-read the current role for admin mutations, and scope TTE access | EP-03 / MS-03 | AUTH-004, AUTH-005 | P0 | 0.75d | `server/auth/rbac.js` | Passenger is denied admin routes; a demoted admin gets `403 ROLE_CHANGED`; TTE reaches only ticket validation | Integration tests for each role and the demotion race | Not Started |
+| AUTH-006 | Implement RBAC and admin re-read | Gate routes by role, re-read the current role for admin mutations, and scope Operator access | EP-03 / MS-03 | AUTH-004, AUTH-005 | P0 | 0.75d | `server/auth/rbac.js` | Passenger is denied admin routes; a demoted admin gets `403 ROLE_CHANGED`; Operator reaches only ticket validation | Integration tests for each role and the demotion race | Not Started |
 | AUTH-007 | Implement the current-user endpoint | Return the authenticated profile and effective role | EP-03 / MS-03 | AUTH-006 | P0 | 0.5d | `server/routes/me.js` | `/api/v1/me` returns id, name, email, and role; no token and no session returns `401` | Integration tests for authenticated and anonymous calls | Not Started |
-| AUTH-008 | Configure auth rate limits and cookie attributes | Apply sign-in and sign-up limits and set secure cookie attributes for cross-site return | EP-03 / MS-03 | AUTH-003, BE-009 | P1 | 0.5d | `server/auth/index.js`, `server/middleware/security.js` | Repeated failures return `429`; cookies are `HttpOnly`, `Secure`, and `SameSite=None` where the return requires it | Integration tests for limits and a cookie-attribute inspection | Not Started |
-| AUTH-009 | Build login and register pages | Forms, validation, error display, and in-memory access token handling | EP-03 / MS-03 | FE-002, AUTH-007 | P0 | 0.75d | `client/app/login/`, `client/app/register/`, `client/lib/auth.ts` | Register then sign in succeeds; the token is memory-only; a refresh requires the session cookie; 401 clears state | Component tests and a manual browser refresh check | Not Started |
+| AUTH-008 | Configure auth rate limits and cookie attributes | Apply sign-in and sign-up limits and set secure cookie attributes for cross-site return | EP-03 / MS-03 | AUTH-003, BE-009 | P1 | 0.5d | `server/src/auth/auth.ts`, `server/src/middleware/security.ts` | Repeated failures return `429`; cookies are `HttpOnly`, `Secure`, and `SameSite=None` where the return requires it | Integration tests for limits and a cookie-attribute inspection | In Progress |
+| AUTH-009 | Build login and register pages | Forms, validation, error display, and in-memory access token handling | EP-03 / MS-03 | FE-002, AUTH-007 | P0 | 0.75d | `client/src/app/(auth)/`, `client/src/features/auth/`, `client/src/services/auth.service.ts` | Register then sign in succeeds; the token is memory-only; a refresh requires the session cookie; 401 clears state | Component tests and a manual browser refresh check | In Progress |
 | AUTH-010 | Write the authentication test suite | Cover endpoints, token failures, fallback, RBAC, and cookie survival | EP-03 / MS-03 | AUTH-002, AUTH-004, AUTH-005, AUTH-006, AUTH-009 | P0 | 0.75d | `server/test/auth/`, `client/test/auth/` | Every documented auth endpoint has a success and a failure test; coverage includes the demotion case | Run the suite in CI | Not Started |
 
 ## 5. Booking and seat allocation tasks
@@ -230,7 +230,7 @@ The payment path is split so each step can be implemented and verified on its ow
 | ADM-012 | Build the catalog and route editor UI | Station, train, coach, seat, and route forms with generated pair preview | EP-12 / MS-08 | ADM-001, ADM-002, ADM-003, ADM-011 | P1 | 0.75d | `client/app/admin/catalog/` | Create and edit work against the API; pair preview matches the saved route; validation errors are field-level | Component tests with API mocks; manual create and edit | Not Started |
 | ADM-013 | Build the schedule editor UI | Create, publish, repair, and cancel schedules with clear state and counts | EP-12 / MS-08 | ADM-004, ADM-011 | P1 | 0.75d | `client/app/admin/schedules/` | Publish and repair show the returned counts; cancel warns about affected bookings; states refresh after each action | Component tests and a manual publish-and-search check | Not Started |
 | ADM-014 | Build the admin operations UI | Bookings, payments, refunds, reports, users, and audit screens on the admin shell | EP-12 / MS-08 | ADM-005, ADM-006, ADM-007, ADM-008, ADM-009, ADM-010, ADM-011 | P1 | 1.0d | `client/app/admin/` | Each screen performs its documented operation; refund and role change require confirmation; audit rows are visible | Component tests; manual pass over every screen | Not Started |
-| ADM-015 | Build the TTE validation console | Scan or enter a PNR and show status, journey, passengers, and seats | EP-12 / MS-08 | BE-024, ADM-011 | P1 | 0.5d | `client/app/tte/` | A valid PNR shows the correct status; an unknown PNR shows a clear error; the screen is TTE and admin only | Component tests and a manual scan of a confirmed ticket | Not Started |
+| ADM-015 | Build the Operator validation console | Scan or enter a PNR and show status, journey, passengers, and seats | EP-12 / MS-08 | BE-024, ADM-011 | P1 | 0.5d | `client/app/operator/` | A valid PNR shows the correct status; an unknown PNR shows a clear error; the screen is Operator and admin only | Component tests and a manual scan of a confirmed ticket | Not Started |
 
 ---
 
@@ -267,15 +267,15 @@ Counts are derived from the tables above. “Completed” means the artifact exi
 | Frontend | 20 | 30.5d | 0 | 2 | 18 |
 | Backend | 27 | 16.0d | 0 | 5 | 22 |
 | Database | 10 | 6.0d | 0 | 0 | 10 |
-| Authentication | 10 | 7.0d | 0 | 0 | 10 |
+| Authentication | 10 | 7.0d | 0 | 5 | 5 |
 | Booking and seat allocation | 16 | 10.25d | 0 | 0 | 16 |
 | SSLCommerz payment | 25 | 13.0d | 0 | 0 | 25 |
 | Admin | 15 | 9.75d | 0 | 0 | 15 |
 | Testing and deployment | 18 | 9.0d | 0 | 0 | 18 |
-| **Total** | **148** | **121.5d** | **5** | **7** | **136** |
+| **Total** | **148** | **121.5d** | **5** | **12** | **131** |
 
-- In Progress: `FE-001`, `FE-002`, `BE-001` through `BE-005`. Stage 10 created the scaffolds; their test criteria and the live Mongo checks remain open.
-- Implementation tasks: **141**; 7 are `In Progress` and 134 are `Not Started`. No feature is implemented yet.
+- In Progress: `FE-001`, `FE-002`, `BE-001` through `BE-005`, `AUTH-001` through `AUTH-003`, `AUTH-008`, and `AUTH-009`. Stage 10 created the scaffolds; auth now has a Better Auth instance, sign-in/sign-up pages, and manual verification against Mongo, while test suites, JWT/RBAC middleware, and `/api/v1/me` remain open.
+- Implementation tasks: **141**; 12 are `In Progress` and 129 are `Not Started`.
 - Priority split: **P0 105.75d**, **P1 15.25d**, **P2 0.5d**.
 - At the timeline convention of 1 day = 6 productive hours, 121.5 days is **729 hours**.
 
@@ -348,7 +348,7 @@ Every functional requirement and acceptance criterion below maps to at least one
 | FR7 Cancellation, seat release, sandbox refund | BOOK-012, BOOK-016, PAY-023, ADM-006, ADM-007, FE-016 | MS-05, MS-06, MS-07, MS-08 |
 | FR8 Admin CRUD for catalog and fares | BE-014 through BE-019, ADM-001 through ADM-004, ADM-012, ADM-013 | MS-04, MS-08 |
 | FR9 Admin bookings, payments, reports | ADM-005 through ADM-009, ADM-014 | MS-08 |
-| FR10 TTE validation | BE-024, ADM-015 | MS-07, MS-08 |
+| FR10 Operator validation | BE-024, ADM-015 | MS-07, MS-08 |
 | FR11 Auth, JWT, role-based access | AUTH-001 through AUTH-010, FE-002, AUTH-009 | MS-03 |
 | FR12 Concurrency-safe segment allocation | BOOK-001, BOOK-002, BOOK-013, QA-003 | MS-05 |
 
@@ -373,7 +373,7 @@ Every functional requirement and acceptance criterion below maps to at least one
 | AC4 Expired hold releases the seat | BOOK-003, BOOK-004, BOOK-014 | MS-05 |
 | AC5 Cancellation releases seats and starts refund | BOOK-012, BOOK-016, PAY-023, QA-008 | MS-07 |
 | AC6 Admin-created schedule appears in search | ADM-004, ADM-013, BE-020 | MS-08 |
-| AC7 TTE validation returns correct status | BE-024, ADM-015 | MS-08 |
+| AC7 Operator validation returns correct status | BE-024, ADM-015 | MS-08 |
 | AC8 Domain tests pass at 80% coverage | QA-001, QA-018 | MS-09 |
 | AC9 Local Docker Compose run | **Unresolved conflict** | MS-01 decision required; do not claim AC9 until resolved or amended |
 
@@ -404,7 +404,7 @@ Every functional requirement and acceptance criterion below maps to at least one
 |---|---|---|
 | Discovery report says Stripe; approved design uses SSLCommerz | Payment scope | Confirm the older statement is superseded; no Stripe tasks exist |
 | BR21 says a 30-second sweeper; architecture makes lazy expiry authoritative | MS-05 expiry | Confirm lazy expiry is the correctness mechanism and the job is cleanup |
-| BR36/BR38 mention Finance and Super admin; PRD defines passenger, admin, tte | MS-03, MS-08 | Freeze the role enum or amend the PRD before admin RBAC ships |
+| BR36/BR38 mention Finance and Super admin; PRD defines passenger, admin, operator | MS-03, MS-08 | Resolved: role enum frozen as `passenger`, `admin`, `operator`; Finance and Super admin remain out of scope until approved |
 | `seat-allocation.md` locking algorithm is superseded by `seat_inventory` | MS-04, MS-05 | Follow `database-design` §7; use the older document only for test cases |
 | PRD NFR4/AC9 require Docker Compose; architecture deploys to Vercel with npm | MS-01, MS-09 | Amend AC9 or add a separate local-Compose task; do not claim AC9 silently |
 

@@ -1,7 +1,7 @@
 # User Journeys & Business Rules — Railway Express Tickets
 
 ## Personas
-- Passenger, Admin, TTE (ticket examiner).
+- Passenger, Admin, Operator (ticket validation).
 
 ## 1. Train Search
 - Input: origin station, destination station, travel date, class (optional), passengers count.
@@ -56,7 +56,7 @@
 - View bookings, payments, reports (revenue, occupancy, cancellations).
 - Manage users/roles, audit log.
 
-## TTE Workflow
+## Operator Workflow
 - Scan QR → validation endpoint returns booking status, passenger list, seat, schedule.
 - Mark ticket as used (optional) to prevent reuse.
 

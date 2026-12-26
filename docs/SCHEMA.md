@@ -8,7 +8,7 @@ Native MongoDB driver, no Mongoose. All `_id` are `ObjectId`. Money is `Decimal1
 
 | Collection | Key fields | Key indexes |
 |---|---|---|
-| `users` | `name`, `email`, `emailVerified`, `image`, `role` (`passenger`/`admin`/`tte`), `createdAt`, `updatedAt` | unique `email`; `role` |
+| `users` | `name`, `email`, `emailVerified`, `image`, `role` (`passenger`/`admin`/`operator`), `createdAt`, `updatedAt` | unique `email`; `role` |
 | `sessions` | `userId`, `token`, `expiresAt`, `ipAddress`, `userAgent` | unique `token`; `userId`; TTL `expiresAt` |
 | `accounts` | `userId`, `providerId`, `accountId`, `password`, OAuth tokens | unique (`providerId`, `accountId`); `userId` |
 | `verifications` | `identifier`, `value`, `expiresAt` | `identifier`; TTL `expiresAt` |

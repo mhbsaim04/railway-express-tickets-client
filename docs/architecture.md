@@ -54,7 +54,7 @@ flowchart LR
 
 Owns:
 
-- Rendering and routing: search, results, journey detail, seat map, checkout, payment return, bookings, admin, TTE.
+- Rendering and routing: search, results, journey detail, seat map, checkout, payment return, bookings, admin, Operator.
 - Form validation and optimistic UI; never authoritative business validation.
 - Auth client (`better-auth/client`) pointed at the same-origin `/api/auth` path.
 - Fetching a short-lived JWT from `/api/auth/token` and attaching it as `Authorization: Bearer <JWT>` to API calls.
@@ -100,7 +100,7 @@ server/
     inventory/             # seat_inventory interval locking/expiry
     payments/              # initiate, IPN, validation, reconcile, refund
       sslcommerz/          # gateway client and payload mapping
-    tickets/               # PDF + QR + TTE validation
+    tickets/               # PDF + QR + Operator validation
     users/                 # profile and role reads
     admin/                 # catalog, users, reports, audit
   jobs/                    # cron/external job logic
@@ -131,7 +131,7 @@ Reasons:
 | Adapter | `mongodbAdapter(db, { client })` from `@better-auth/mongo-adapter`, so adapter writes can use transactions. |
 | Public base URL | `BETTER_AUTH_URL = https://app.example.com` (stable app origin, not the API origin). |
 | Collections | `users` and `sessions` via `modelName`, matching the project schema. Better Auth also requires `accounts` and `verifications`; add them to the documented schema. |
-| Roles | `users.role` enum `passenger \| admin \| tte`; configured as a server-owned additional field (`input: false`, default `passenger`). Never accept `role` from registration input. |
+| Roles | `users.role` enum `passenger \| admin \| operator`; configured as a server-owned additional field (`input: false`, default `passenger`). Never accept `role` from registration input. |
 | Session lifetime | 7 days, rolling update; HTTP-only, `Secure`, `SameSite=None` in production (the SSLCommerz return is a cross-site POST), `SameSite=Lax` on localhost. API mutations require a Bearer JWT, so a cross-site request cannot mutate bookings with the cookie alone. |
 | JWT | Better Auth `jwt()` plugin; EdDSA/Ed25519 default; 15-minute access token. |
 | JWT claims | `sub` (user id), `email`, `name`, `role`. Keep the payload small. |
@@ -167,7 +167,7 @@ Role enforcement:
 
 - JWT `role` is used for coarse route gating.
 - Sensitive admin mutations re-read the current role from `users` before writing, so a demoted admin cannot keep using a 15-minute-old JWT.
-- TTE is limited to ticket validation; TTE cannot read payments or edit catalog.
+- Operators are limited to ticket validation; operators cannot read payments or edit catalog.
 
 ```mermaid
 sequenceDiagram
@@ -576,12 +576,12 @@ On mount:
 - Admin cancellation/override is audit-logged with actor, reason, and timestamp.
 - Cancelling a whole schedule bulk-cancels confirmed bookings, releases their seat intervals, and queues refunds through the outbox; do not perform this synchronously in one HTTP request.
 
-### 6.8 Tickets and TTE validation
+### 6.8 Tickets and Operator validation
 
 - E-ticket is generated only for `confirmed` bookings.
 - Generate PDF on demand (no durable local filesystem required). Cache in GridFS or object storage only if needed.
 - QR encodes a URL such as `https://app.example.com/tickets/validate/<pnr>?sig=<HMAC>`.
-- TTE endpoint requires `tte` or `admin`, rate-limited; returns booking status and passenger/seat details.
+- Operator endpoint requires `operator` or `admin`, rate-limited; returns booking status and passenger/seat details.
 - Unknown/invalid PNR or bad signature → 404, not a data leak.
 
 ---
@@ -736,7 +736,7 @@ Environment separation:
 ### 9.2 API and auth security
 
 - Strict CORS allowlist (`APP_ORIGIN`); IPN has no CORS/session requirement.
-- Rate-limit auth, booking, payment initiation, reconcile, and TTE validation.
+- Rate-limit auth, booking, payment initiation, reconcile, and Operator validation.
 - Validate all input with a schema (e.g., Zod); reject unknown amount/role/status fields.
 - Use `helmet`-style security headers and a JSON body limit (1 MB); IPN form limit 64 KB.
 - Admin mutations re-check role from the database and write an audit record.

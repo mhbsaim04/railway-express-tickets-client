@@ -6,7 +6,7 @@
 | Version | 1.0 |
 | Status | Draft for approval — baseline not frozen (`PLAN-007` open) |
 | Date | 2026-12-05 |
-| Scope | v1 MVP: passenger booking, sandbox payment, e-ticket, cancellation, admin, TTE |
+| Scope | v1 MVP: passenger booking, sandbox payment, e-ticket, cancellation, admin, operator ticket validation |
 | Source baseline | Approved project documents listed in §1.6 |
 
 > This SRS restates approved requirements. It does not add product features. Where the
@@ -53,10 +53,10 @@ requirement can be verified independently.
 - Passenger booking with server-computed fares and PNR generation.
 - SSLCommerz Hosted Checkout in sandbox mode, IPN handling, and server-side Order
   Validation.
-- E-ticket PDF with QR, ticket download, and TTE validation.
+- E-ticket PDF with QR, ticket download, and Operator validation.
 - Booking history, cancellation, and sandbox refund workflow.
 - Admin catalog, schedules, bookings, payments, refunds, reports, users, and audit.
-- Three roles: `passenger`, `admin`, `tte`. Public visitors may search without an account.
+- Three roles: `passenger`, `admin`, `operator`. Public visitors may search without an account.
 - Next.js 15 client, Express API, MongoDB Atlas/local replica set, Vercel-compatible deployment.
 
 **Out of scope (approved deferred features):**
@@ -100,7 +100,7 @@ requirement can be verified independently.
 | **Passenger** | Authenticated user who searches, books, pays, cancels, and downloads tickets. |
 | **Guest** | Unauthenticated visitor who may search public schedules but cannot book. |
 | **Admin** | User who manages catalog, schedules, bookings, payments, refunds, reports, users, and audit. |
-| **TTE** | Ticket examiner; read-only role allowed to validate a ticket by PNR. |
+| **Operator** | Ticket validation operator; read-only role allowed to validate a ticket by PNR. |
 | **PNR** | Passenger Name Record. 8 uppercase Crockford base32 characters, unique per booking. |
 | **Segment** | Travel interval `[fromIdx, toIdx)` between two route stop indexes; `fromIdx < toIdx`. |
 | **Hold** | Temporary reservation of seat intervals for a booking, with a 10-minute TTL. |
@@ -152,7 +152,7 @@ Railway Express Tickets is a two-project web system backed by one MongoDB databa
 ```mermaid
 flowchart LR
   G["Guest or passenger browser"] -->|HTTPS app origin| N["Next.js 15 client"]
-  A["Admin / TTE browser"] -->|HTTPS app origin| N
+  A["Admin / Operator browser"] -->|HTTPS app origin| N
   N -->|same-origin rewrite /api/auth/*, /api/v1/*, /api/payments/*| E["Express API (one Vercel Function)"]
   E -->|native MongoDB driver| M[("MongoDB Atlas or local replica set")]
   E -->|server-side session and validation| S["SSLCommerz Hosted Checkout"]
@@ -187,7 +187,7 @@ flowchart LR
 - Atomic multi-seat holds with a 10-minute TTL.
 - Booking creation with passenger details, server-computed fares, quotas, and PNR.
 - SSLCommerz Hosted Checkout, IPN validation, reconciliation, and refunds.
-- Confirmation page, e-ticket PDF with QR, and TTE validation.
+- Confirmation page, e-ticket PDF with QR, and Operator validation.
 - Passenger booking history, detail, cancellation, and refund display.
 - Admin catalog, schedules, operations, reports, users, and audit.
 - Health endpoint and Vercel-compatible deployment.
@@ -199,7 +199,7 @@ flowchart LR
 | Guest | None | Occasional | Fast search, fares, availability, clear sign-in prompt to book |
 | Passenger | Required for booking | Occasional | Accurate seats, transparent fare, reliable payment, retrievable ticket |
 | Admin | Required, `admin` role | Daily operational | Dense tables, safe mutations, audit, refunds, reports |
-| TTE | Required, `tte` role | Per journey | One-handed PNR/QR validation in poor light; read-only |
+| Operator | Required, `operator` role | Per journey | One-handed PNR/QR validation in poor light; read-only |
 | Scheduler | Machine credential (`CRON_SECRET`) | Periodic | Idempotent hold expiry; no user session |
 
 ### 2.5 Operating environment
@@ -256,7 +256,7 @@ flowchart LR
 | AS-05 | Vercel cron granularity is not 30 seconds; lazy expiry is authoritative. | BR21's 30-second wording cannot be met by Vercel Cron (see C-05). |
 | AS-06 | The team accepts npm-per-project deployment over Docker Compose. | PRD NFR4/AC9 conflict remains open (see C-02). |
 | AS-07 | Email delivery is provided by an outbox worker and an adapter. | Ticket email delivery cannot be verified; provider unspecified (OQ-07). |
-| AS-08 | QR scanning is performed by the TTE client or camera; the API only validates PNR. | QR-specific acceptance cannot be automated server-side. |
+| AS-08 | QR scanning is performed by the Operator client or camera; the API only validates PNR. | QR-specific acceptance cannot be automated server-side. |
 | AS-09 | Phase 1 is a single developer at 30 productive hours per week. | Timeline, not requirements, changes. |
 | AS-10 | No external load target or SLA has been approved. | Scalability and availability verification stay qualitative (OQ-05, OQ-06). |
 
@@ -271,7 +271,7 @@ flowchart LR
 | Guest | Unauthenticated visitor. May view public pages, search stations and schedules, and view the seat map. Cannot hold seats, book, pay, or view personal data. | R2 §2, R8 §10 |
 | Passenger (`passenger`) | Default role for every new account. May book, pay, view/cancel own bookings, and download own ticket. | R2 §2, R6 §4.2, R8 §5.2 |
 | Administrator (`admin`) | Manages catalog, schedules, bookings, payments, refunds, reports, users, and audit. | R2 §2, R8 §5.2 |
-| TTE (`tte`) | Read-only ticket validation by PNR. Cannot read payments or edit catalog. | R2 §2, R6 §4.3, R8 §5.2 |
+| Operator (`operator`) | Read-only ticket validation by PNR. Cannot read payments or edit catalog. | R2 §2, R6 §4.3, R8 §5.2 |
 | Scheduler (machine) | Calls the internal expiry job with `CRON_SECRET`; no user identity. | R6 §8.2, R8 §6 |
 
 > **Conflict C-01:** `docs/business-rules.md` BR36 defines a `Finance` role and BR38 a
@@ -281,7 +281,7 @@ flowchart LR
 
 ### 3.2 Permission matrix
 
-| Capability | Guest | Passenger | Admin | TTE |
+| Capability | Guest | Passenger | Admin | Operator |
 |---|---|---|---|---|
 | View public pages and search | Yes | Yes | Yes | Yes |
 | View seat availability | Yes | Yes | Yes | Yes (public read) |
@@ -305,7 +305,7 @@ flowchart LR
 | AR-03 | The system shall return `401 UNAUTHENTICATED` when no valid JWT or session exists. |
 | AR-04 | The system shall return `403 FORBIDDEN` when an authenticated caller lacks the role or ownership required for a write. |
 | AR-05 | The system shall return `404 NOT_FOUND` instead of `403` on read endpoints where revealing resource existence would leak data. |
-| AR-06 | The system shall restrict TTE to `GET /api/v1/tickets/validate/:pnr` and deny catalog, booking, and payment access. |
+| AR-06 | The system shall restrict Operator to `GET /api/v1/tickets/validate/:pnr` and deny catalog, booking, and payment access. |
 | AR-07 | The system shall provision the first admin by seed or migration, never by a public API call. |
 | AR-08 | The system shall reject a stale admin claim with `403 ROLE_CHANGED` after a demotion. |
 | AR-09 | The system shall require a Bearer JWT for API mutations; a session cookie alone must not authorize a mutation. |
@@ -395,9 +395,9 @@ actor is the authenticated caller and the component is the Express API.
 - **Actor:** API.
 - **Priority:** Must.
 - **Preconditions:** The request is authenticated.
-- **Requirement:** The system shall authorize each route against the permission matrix in §3.2. Passenger routes require `passenger`; admin routes require `admin`; TTE routes require `tte` or `admin`; owner routes require `bookings.userId === caller.sub`. Ownership failures on writes shall return `403`; existence-hiding reads shall return `404`.
+- **Requirement:** The system shall authorize each route against the permission matrix in §3.2. Passenger routes require `passenger`; admin routes require `admin`; Operator routes require `operator` or `admin`; owner routes require `bookings.userId === caller.sub`. Ownership failures on writes shall return `403`; existence-hiding reads shall return `404`.
 - **Expected result:** Each role can perform only its approved actions.
-- **Acceptance criteria:** AC1 a passenger calling an admin route gets `403`; AC2 a TTE calling a payment route gets `403`; AC3 a passenger reading another user's booking gets `404`; AC4 an admin can read any booking.
+- **Acceptance criteria:** AC1 a passenger calling an admin route gets `403`; AC2 an operator calling a payment route gets `403`; AC3 a passenger reading another user's booking gets `404`; AC4 an admin can read any booking.
 - **Source:** R8 §5.2–5.3; R6 §4.3.
 
 #### FR-AUTH-009 — Re-read the admin role on mutation
@@ -424,7 +424,7 @@ actor is the authenticated caller and the component is the Express API.
 
 #### FR-PROFILE-001 — View the current profile
 
-- **Actor:** Passenger, admin, or TTE.
+- **Actor:** Passenger, admin, or operator.
 - **Priority:** Must.
 - **Preconditions:** Authenticated.
 - **Requirement:** The system shall expose `GET /api/v1/me` to return the caller's profile and server-owned role. It shall not return a password hash, credential secret, or full identity number.
@@ -1096,7 +1096,7 @@ actor is the authenticated caller and the component is the Express API.
 - **Actor:** API.
 - **Priority:** Must.
 - **Preconditions:** A ticket is generated.
-- **Requirement:** The ticket shall contain the PNR, a QR code that resolves to the TTE validation route, journey details (train, origin, destination, date, departure, class, coach, seats), passenger names, and the fare. It shall be generated from the immutable booking snapshot, not from mutable catalog data.
+- **Requirement:** The ticket shall contain the PNR, a QR code that resolves to the Operator validation route, journey details (train, origin, destination, date, departure, class, coach, seats), passenger names, and the fare. It shall be generated from the immutable booking snapshot, not from mutable catalog data.
 - **Expected result:** The ticket remains accurate even if the catalog changes later.
 - **Acceptance criteria:** AC1 all listed fields are present; AC2 the QR resolves to the validation path with the PNR; AC3 later catalog edits do not alter an issued ticket; AC4 no full identity number appears.
 - **Source:** R4 BR33; R6 §6.8; R8 §12.7.
@@ -1262,7 +1262,7 @@ actor is the authenticated caller and the component is the Express API.
 - **Actor:** Admin.
 - **Priority:** Must.
 - **Preconditions:** Admin role.
-- **Requirement:** The system shall expose `GET /api/v1/admin/users` and `PATCH /api/v1/admin/users/:id/role`. The role shall be one of `passenger`, `admin`, or `tte`. An admin shall not change their own role (`409 SELF_ROLE_CHANGE_FORBIDDEN`) and the last remaining admin shall not be demoted (`409 LAST_ADMIN`). The change shall be audit-logged.
+- **Requirement:** The system shall expose `GET /api/v1/admin/users` and `PATCH /api/v1/admin/users/:id/role`. The role shall be one of `passenger`, `admin`, or `operator`. An admin shall not change their own role (`409 SELF_ROLE_CHANGE_FORBIDDEN`) and the last remaining admin shall not be demoted (`409 LAST_ADMIN`). The change shall be audit-logged.
 - **Expected result:** An admin can grant or revoke access without editing the database, and cannot remove the final administrator.
 - **Acceptance criteria:** AC1 the list paginates; AC2 invalid roles return `422 INVALID_ROLE`; AC3 self-change returns `409 SELF_ROLE_CHANGE_FORBIDDEN`; AC4 demoting the last admin returns `409 LAST_ADMIN`; AC5 the change is audit-logged and takes effect on the next request.
 - **Source:** R8 §15.9; R9 §7; R4 BR35, BR38.
@@ -1297,37 +1297,37 @@ actor is the authenticated caller and the component is the Express API.
 - **Acceptance criteria:** AC1 each referenced entity type is protected; AC2 an unreferenced entity returns `204`; AC3 a retired entity is excluded from new schedules/search; AC4 the mutation is audit-logged.
 - **Source:** R8 §15.1–15.5; R7 §5.
 
-### 4.19 TTE ticket validation
+### 4.19 Operator ticket validation
 
-#### FR-TTE-001 — Validate a ticket by PNR
+#### FR-OPR-001 — Validate a ticket by PNR
 
-- **Actor:** TTE or admin.
+- **Actor:** Operator or admin.
 - **Priority:** Must.
-- **Preconditions:** Authenticated with `tte` or `admin`.
+- **Preconditions:** Authenticated with `operator` or `admin`.
 - **Requirement:** The system shall expose `GET /api/v1/tickets/validate/:pnr` with an 8-character PNR matching the documented pattern. It shall return `valid: true` only when the booking is `confirmed`, `paymentStatus = paid`, and departure is within the allowed window (default 4 hours before to 2 hours after departure). Outside that window, it shall return `200` with `valid: false` and a reason.
-- **Expected result:** A TTE can distinguish a valid ticket from an invalid, used, cancelled, or out-of-window one.
+- **Expected result:** An operator can distinguish a valid ticket from an invalid, used, cancelled, or out-of-window one.
 - **Acceptance criteria:** AC1 a confirmed paid in-window ticket is valid; AC2 a cancelled or unpaid ticket is invalid with a reason; AC3 an out-of-window ticket is invalid with a reason; AC4 a malformed PNR returns `400`.
 - **Source:** R8 §14.1; R4 BR34; R2 FR10.
 
-#### FR-TTE-002 — Minimize validation data
+#### FR-OPR-002 — Minimize validation data
 
 - **Actor:** API.
 - **Priority:** Must.
 - **Preconditions:** A validation request is processed.
 - **Requirement:** The response shall include only the PNR, validity, booking/payment status, journey summary, passenger names with seat and coach, and `checkedAt`. It shall not include payment details, contact data, identity numbers, or the ticket PDF. An unknown PNR shall return `404 INVALID_TICKET`.
-- **Expected result:** The TTE sees enough to inspect the ticket and nothing financially sensitive.
+- **Expected result:** The Operator sees enough to inspect the ticket and nothing financially sensitive.
 - **Acceptance criteria:** AC1 no payment or identity field is present; AC2 an unknown PNR returns `404`; AC3 a passenger cannot call the route; AC4 the response is small and stable.
 - **Source:** R8 §14.1–14.2; R6 §4.3.
 
-#### FR-TTE-003 — Audit validation attempts and keep TTE read-only
+#### FR-OPR-003 — Audit validation attempts and keep Operator read-only
 
 - **Actor:** API.
 - **Priority:** Must.
 - **Preconditions:** A validation attempt occurs.
-- **Requirement:** The system shall audit-log the actor, PNR, result, and timestamp. TTE shall have no route to edit catalog, bookings, payments, or refunds.
+- **Requirement:** The system shall audit-log the actor, PNR, result, and timestamp. Operator shall have no route to edit catalog, bookings, payments, or refunds.
 - **Expected result:** Validation is traceable and cannot change inventory.
-- **Acceptance criteria:** AC1 each attempt writes an audit row; AC2 TTE write routes return `403`; AC3 no booking or payment state changes on validation; AC4 marking a ticket as used is not implemented unless approved (OQ-11).
-- **Source:** R8 §14.1; R6 §4.3; R11 §TTE Workflow.
+- **Acceptance criteria:** AC1 each attempt writes an audit row; AC2 Operator write routes return `403`; AC3 no booking or payment state changes on validation; AC4 marking a ticket as used is not implemented unless approved (OQ-11).
+- **Source:** R8 §14.1; R6 §4.3; R11 §Operator Workflow.
 
 ### 4.20 Platform and API behavior
 
@@ -1525,7 +1525,7 @@ sequenceDiagram
 | `/profile` | Profile | Passenger | Loading, saved, error |
 | `/admin` | Dashboard | Admin | Loading, empty, error |
 | `/admin/**` | Catalog and operations | Admin | Loading, empty, error, filtered empty, version conflict |
-| `/tte/validate` | Ticket validation | TTE | Idle, valid, invalid, not found, network error |
+| `/operator/validate` | Ticket validation | Operator | Idle, valid, invalid, not found, network error |
 
 UI requirements:
 
@@ -1574,7 +1574,7 @@ The normative endpoint list is `docs/api-specification.md` §8. The system shall
 minimum the following groups: Better Auth (`/api/auth/*`), profile and public catalog
 (`/api/v1/me`, `/api/v1/stations`, `/api/v1/schedules`, seat map), bookings
 (`/api/v1/bookings/*`), payments (`/api/payments/*` and `/api/v1/payments/*`), tickets and
-TTE (`/api/v1/bookings/:id/ticket`, `/api/v1/tickets/validate/:pnr`), admin
+operator validation (`/api/v1/bookings/:id/ticket`, `/api/v1/tickets/validate/:pnr`), admin
 (`/api/v1/admin/*`), and health (`/health`). No endpoint outside this surface shall be
 assumed to exist.
 
@@ -1776,7 +1776,7 @@ embedded arrays. They are not standalone collections in v1.
 
 | Entity | Required validation |
 |---|---|
-| User | Name 1–120; email RFC 5322, unique, lowercased; password 8–128; role in `passenger/admin/tte` and server-owned |
+| User | Name 1–120; email RFC 5322, unique, lowercased; password 8–128; role in `passenger/admin/operator` and server-owned |
 | Station | Code 3–5 uppercase A–Z, unique; name/city 1–120; active boolean |
 | Train | Number/name/operator required; active boolean |
 | Coach | Code unique per train; class enum; seatCount 1–120; `rows * columns >= seatCount` |
@@ -1891,10 +1891,10 @@ substance, not duplicated verbatim.
 | BR31 | Admin may cancel any booking, refund per policy or override with reason | FR-CANCEL-003 |
 | BR32 | E-ticket only after confirmation | FR-TICKET-001 |
 | BR33 | Ticket contains PNR, QR, passenger and journey details | FR-TICKET-002 |
-| BR34 | Validation returns booking status; unknown PNR → 404 | FR-TTE-001, FR-TTE-002 |
+| BR34 | Validation returns booking status; unknown PNR → 404 | FR-OPR-001, FR-OPR-002 |
 | BR35 | Admin CRUD on catalog | FR-STATION/FR-TRAIN/FR-COACH/FR-ROUTE/FR-SCHED |
 | BR36 | Finance role views payments/reports, cannot edit catalog | **Conflict C-01**: role not in approved three-role model |
-| BR37 | TTE validates tickets only | FR-AUTH-008, FR-TTE-003 |
+| BR37 | Operator validates tickets only | FR-AUTH-008, FR-OPR-003 |
 | BR38 | Super admin manages users/roles/config/audit | **Conflict C-01**: role not in approved three-role model; admin covers users/audit in the API |
 | BR39 | All admin mutations audit-logged | FR-ADMIN-002 |
 
@@ -2062,8 +2062,8 @@ are verified on a staging deployment unless stated.
 | AC-12 | A confirmed booking produces a PDF with a QR that resolves to the validation route; a non-confirmed booking cannot download. | FR-TICKET-001–004 | R2 AC1, R4 BR32–BR33 |
 | AC-13 | Cancellation applies the 100%/50%/none policy, releases seats, and queues exactly one refund. | FR-CANCEL-001–006 | R2 AC5, R4 BR27–BR31 |
 | AC-14 | An admin can create a station, route, train, coach, and published schedule that appears in search. | FR-STATION/FR-TRAIN/FR-COACH/FR-ROUTE/FR-SCHED | R2 AC6 |
-| AC-15 | A TTE can validate a confirmed ticket and receives status, journey, passengers, and seats; an unknown PNR returns `404`. | FR-TTE-001–003 | R2 AC7 |
-| AC-16 | Demoted admins receive `403 ROLE_CHANGED`; passengers cannot reach admin or TTE routes; no mutation occurs on rejection. | FR-AUTH-008–009, FR-ADMIN-001 | R13 EP-03, EP-11 |
+| AC-15 | An operator can validate a confirmed ticket and receives status, journey, passengers, and seats; an unknown PNR returns `404`. | FR-OPR-001–003 | R2 AC7 |
+| AC-16 | Demoted admins receive `403 ROLE_CHANGED`; passengers cannot reach admin or Operator routes; no mutation occurs on rejection. | FR-AUTH-008–009, FR-ADMIN-001 | R13 EP-03, EP-11 |
 | AC-17 | No secret is in the client bundle; logs contain no credentials, card data, or full identity numbers. | NFR-SEC-001–013 | R6 §9.2 |
 | AC-18 | The UI is usable at 360, 768, and 1280 px; the seat map is keyboard operable; WCAG AA contrast and focus pass. | NFR-USA-001–004, NFR-A11Y-001–006 | R2 NFR6, R9 §8 |
 | AC-19 | `/health` returns `200` with Mongo reachable and `503` without it; staging deploys both projects and rollback is demonstrated. | FR-SYS-005, NFR-DEPLOY-001–006 | R6 §9.3, R2 AC9 |
@@ -2179,9 +2179,9 @@ proof.
 | FR-ADMIN-006 | Read the audit log | R8 §15.10 | EP-11 / MS-08 | ADM-010, ADM-014 |
 | FR-ADMIN-007 | Support optimistic concurrency | R8 §15.1 | EP-11 / MS-08 | BE-013, ADM-012 |
 | FR-ADMIN-008 | Preserve referenced catalog entities | R8 §15.1 | EP-11 / MS-08 | ADM-001–ADM-004 |
-| FR-TTE-001 | Validate a ticket by PNR | R8 §14.1 | EP-12 / MS-08 | BE-024, ADM-015 |
-| FR-TTE-002 | Minimize validation data | R8 §14.1 | EP-12 / MS-08 | BE-024, ADM-015 |
-| FR-TTE-003 | Audit validation and keep TTE read-only | R8 §14.1 | EP-12 / MS-08 | BE-024, ADM-010, ADM-015 |
+| FR-OPR-001 | Validate a ticket by PNR | R8 §14.1 | EP-12 / MS-08 | BE-024, ADM-015 |
+| FR-OPR-002 | Minimize validation data | R8 §14.1 | EP-12 / MS-08 | BE-024, ADM-015 |
+| FR-OPR-003 | Audit validation and keep Operator read-only | R8 §14.1 | EP-12 / MS-08 | BE-024, ADM-010, ADM-015 |
 | FR-SYS-001 | Use the standard response envelopes | R8 §4 | EP-02 / MS-02 | BE-007, QA-005 |
 | FR-SYS-002 | Validate requests strictly | R8 §3 | EP-02 / MS-02 | BE-007, BE-013, QA-005 |
 | FR-SYS-003 | Paginate and filter consistently | R8 §3.2 | EP-02 / MS-02 | BE-013, QA-005 |
@@ -2232,13 +2232,13 @@ proof.
 | OQ-15 | Guest checkout is not explicitly forbidden; USER_JOURNEYS defaults to account required. | Booking eligibility is ambiguous. | Freeze "account required" or approve guest checkout. |
 | OQ-16 | Live payment activation criteria are not defined. | Production payment readiness is unclear. | Define sandbox sign-off criteria for live mode. |
 | OQ-17 | Schedule cancellation fan-out has no business-rule ID. | Cancellation/refund behavior relies on API prose only. | Add a BR or treat the API as normative. |
-| OQ-18 | TTE validity window (4 h before, 2 h after) appears only in the API spec. | TTE acceptance criteria may drift. | Promote the window to a business rule. |
+| OQ-18 | Operator validity window (4 h before, 2 h after) appears only in the API spec. | Operator acceptance criteria may drift. | Promote the window to a business rule. |
 | OQ-19 | Discovery report defers "refund policies"; BR27–BR31 define them. | Scope conflict for refunds. | Confirm refunds are in v1 (current SRS assumes yes). |
 | OQ-20 | Passenger identity uniqueness per booking is unspecified. | Duplicate passenger records cannot be validated. | Define whether an ID may appear twice in one booking. |
 | OQ-21 | Admin override of hold TTL or seat release is unresolved in USER_JOURNEYS. | Admin support actions are undefined. | Approve or reject an override. |
 | OQ-22 | Rate limiting on serverless instances may be per-instance, not global. | Limits may be weaker than documented. | Approve a shared store or document best-effort per instance. |
 | OQ-23 | The internal expiry route and its `CRON_SECRET` contract are not in the endpoint index. | Scheduler integration is underspecified. | Define the route, method, auth header, and response. |
-| OQ-24 | QR generation and scanning formats are unspecified beyond "QR resolves to validation URL". | TTE scan interoperability is untested. | Define QR payload and scanner expectations. |
+| OQ-24 | QR generation and scanning formats are unspecified beyond "QR resolves to validation URL". | Operator scan interoperability is untested. | Define QR payload and scanner expectations. |
 
 ### 13.2 Conflicts discovered
 
@@ -2251,7 +2251,7 @@ proof.
 | C-05 | BR21 requires a 30-second sweeper; Vercel Cron cannot run every 30 seconds | R4 BR21; R6 §1, §2 | Superseded in practice: lazy expiry authoritative, sweeper is cleanup |
 | C-06 | Seat-allocation document proposes query-then-insert locking; architecture requires atomic interval updates | R5 §3; R6 §6.3; R7 §7 | Superseded by architecture; R5 retained for goals/tests |
 | C-07 | USER_JOURNEYS marks mixed classes, hold count, ID types, and currency unresolved; BR/API now define them | R11; R4 BR11–BR13; R8 §3 | Resolved by later documents for these items; R11 remains stale |
-| C-08 | USER_JOURNEYS allows optional "mark used"; API has no such route | R11 TTE Workflow; R8 §14 | Open (OQ-11) |
+| C-08 | USER_JOURNEYS allows optional "mark used"; API has no such route | R11 Operator Workflow; R8 §14 | Open (OQ-11) |
 | C-09 | UI `/admin/reports` and task `ADM-008` list cancellation reporting; the API specification lists revenue and occupancy only | R9 §7; R16 ADM-008; R8 §15.8 | Open (OQ-09) — planning requires it, the API contract does not define it |
 
 ### 13.3 Risks

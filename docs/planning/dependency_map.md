@@ -22,7 +22,7 @@ The design set is not perfectly uniform. The plan follows the newer, explicitly 
 | Payment provider | `PROJECT_DISCOVERY_REPORT.md` line 24 says “Stripe Checkout” | `docs/PRD.md` FR5, `docs/architecture.md` §6.4–6.5, `docs/api-specification.md` §13 use **SSLCommerz** | Only SSLCommerz modules and dependencies appear here |
 | Refunds | Discovery report lists refund policies as deferred | `docs/PRD.md` FR7, `docs/business-rules.md` BR27–BR31, `docs/architecture.md` §6.7 define cancellation/refund behaviour | Refund and outbox work is in scope and gated |
 | Hold expiry sweeper | `docs/business-rules.md` BR21 says a 30-second job | `docs/architecture.md` §10 and §8.2 make **lazy expiry authoritative**; Vercel Cron is 1/min on Pro and 1/day on Hobby | Correctness depends on read-time checks, not on the scheduler; the job is cleanup |
-| Roles | `docs/business-rules.md` BR36 mentions a Finance role and BR38 a Super admin | `docs/PRD.md` §2 and `docs/architecture.md` §4.2 define `passenger`, `admin`, `tte` | Admin/RBAC work must resolve this before it ships (see §11, R17) |
+| Roles | `docs/business-rules.md` BR36 mentions a Finance role and BR38 a Super admin | `docs/PRD.md` §2 and `docs/architecture.md` §4.2 define `passenger`, `admin`, `operator` | Role enum frozen as `passenger`, `admin`, `operator`; Finance and Super admin remain out of scope until approved (see §11, R17) |
 | Seat locking | `docs/seat-allocation.md` proposes “query overlaps, then insert a hold” | `docs/architecture.md` §6.3 and `docs/database-design.md` §7 replace it with `seat_inventory.intervals[]` | The inventory module follows `seat_inventory`; the older document supplies goals and test cases only |
 | Auth endpoints | An earlier API draft listed custom `/auth/*` routes | `docs/architecture.md` §4 and `docs/api-specification.md` §9 use Better Auth `/api/auth/*` | Authentication depends on Better Auth, not a custom auth module |
 
@@ -53,7 +53,7 @@ Precedence rule used below: `docs/architecture.md` §10, `docs/database-design.m
 | M14 | `IPN + validation` | Payment | M0, M3, M11, M12 | Public form-encoded IPN, store check, Order Validation API call, field comparison, terminal attempt states | Duplicate IPN returns 200 with no side effect; validation outage returns 503 with no state change; invalid store returns 400 | `architecture` §6.5; `api-specification` §13.3 |
 | M15 | `finalize + reconcile` | Payment | M2, M3, M9, M11, M14 | Transactional confirmation shared by IPN and reconcile; duplicate/expired/mismatch refund routes | Booking is confirmed only when the hold is alive and **every** seat interval is confirmed; one confirmation wins under concurrency | `database-design` §12.2; `architecture` §6.5, §7 |
 | M16 | `outbox worker` | Operations | M3, M12, M15 | Durable `outbox` jobs for ticket email, refund, and admin alert with `dedupeKey`, retry, lease | Duplicate enqueue does not double-send; a failed job is retried, never silently dropped | `database-design` §8.4; `architecture` §9.3 |
-| M17 | `tickets + TTE` | Post-payment | M15, M16 | PDF/QR for confirmed bookings, email job, `GET /api/v1/tickets/validate/:pnr` | Non-confirmed booking yields no ticket; unknown PNR returns 404; TTE/admin only | `architecture` §6.8; `api-specification` §14; BR32–BR34 |
+| M17 | `tickets + Operator` | Post-payment | M15, M16 | PDF/QR for confirmed bookings, email job, `GET /api/v1/tickets/validate/:pnr` | Non-confirmed booking yields no ticket; unknown PNR returns 404; Operator/admin only | `architecture` §6.8; `api-specification` §14; BR32–BR34 |
 | M18 | `admin ops` | Operations | M5, M6, M7, M11, M12, M15, M16 | Admin bookings/payments/refunds/reports/users/audit; role re-read; audit rows | Refund trigger is idempotent per payment; every mutation writes an audit row | `api-specification` §15; `database-design` §8.3–8.4 |
 
 ### 2.2 Frontend modules
@@ -64,7 +64,7 @@ Precedence rule used below: `docs/architecture.md` §10, `docs/database-design.m
 | M20 | Search + journey UI | M8, M19 | Home search, results, filters, journey detail, loading/empty/error states | A passenger can search and open a schedule from real API data | `ui-ux` §5 steps 1–3 |
 | M21 | Seat map + checkout UI | M8, M11, M13, M19, M20 | Coach tabs, seat states, countdown, passenger forms, fare summary, checkout redirect | A passenger can hold seats, enter passengers, create a booking, and be redirected to the gateway URL | `ui-ux` §5 steps 4–6; `api-specification` §10.4, §12.2, §13.2 |
 | M22 | Payment return + bookings UI | M11, M15, M19, M21 | Return handler, reconcile call, status polling, bookings list/detail, cancel, ticket download | Success is shown only when both booking status and payment status are confirmed server-side | `architecture` §6.6; `api-specification` §12 |
-| M23 | Admin + TTE UI | M17, M18, M19, M22 | Admin tables/dialogs/reports/users/audit, TTE validation screen | Role-gated screens work; admin sees server pagination; TTE sees validation result | `ui-ux` §7; `api-specification` §14–15 |
+| M23 | Admin + Operator UI | M17, M18, M19, M22 | Admin tables/dialogs/reports/users/audit, Operator validation screen | Role-gated screens work; admin sees server pagination; Operator sees validation result | `ui-ux` §7; `api-specification` §14–15 |
 
 ---
 
@@ -137,7 +137,7 @@ flowchart TD
 
   subgraph O["Post-payment and operations"]
     M16["M16 outbox worker"]
-    M17["M17 tickets + TTE"]
+    M17["M17 tickets + Operator"]
     M18["M18 admin ops + reports + audit"]
   end
 
@@ -146,7 +146,7 @@ flowchart TD
     M20["M20 search + journey UI"]
     M21["M21 seat map + checkout UI"]
     M22["M22 payment return + bookings UI"]
-    M23["M23 admin + TTE UI"]
+    M23["M23 admin + Operator UI"]
   end
 
   M0 --> M1
@@ -246,7 +246,7 @@ This table is the compact “what must finish first” view of the diagram.
 | M20 | M8, M19 | Search UI needs search endpoints and the shell | `ui-ux` §5 |
 | M21 | M8, M11, M13, M19, M20 | Seat selection needs availability, hold creation, checkout, and the search-to-seat flow | `ui-ux` §5 |
 | M22 | M11, M15, M19, M21 | Return handling needs booking status and reconcile; bookings UI needs checkout entry | `architecture` §6.6 |
-| M23 | M17, M18, M19, M22 | Admin/TTE screens need admin APIs, tickets, role gating, and the shell | `ui-ux` §7 |
+| M23 | M17, M18, M19, M22 | Admin/Operator screens need admin APIs, tickets, role gating, and the shell | `ui-ux` §7 |
 
 ---
 
@@ -266,7 +266,7 @@ Each gate starts only after its prerequisites pass their exit criteria. Gates wi
 | G7 | Payment records: M12 | G6 | One active attempt and one success per booking are enforced by indexes | `database-design` §8.2 |
 | G8 | Checkout: M13 | G7 | Session creation, amount from DB, `tran_id = pnr`, host allowlist, and lease behaviour pass | `api-specification` §13.2 |
 | G9 | IPN and finalize: M14–M15 | G8 | Public form IPN validates, duplicates are idempotent, and confirmation is all-or-nothing | `api-specification` §13.3; `database-design` §12.2 |
-| G10 | Outbox and tickets: M16–M17 | G9 | Ticket email/PDF and TTE validation work only for confirmed bookings | `architecture` §6.8 |
+| G10 | Outbox and tickets: M16–M17 | G9 | Ticket email/PDF and Operator validation work only for confirmed bookings | `architecture` §6.8 |
 | G11 | Admin operations: M18 | G6, G7, G9, G10 | Admin lists, refunds, reports, users, and audit are functional and audited | `api-specification` §15 |
 | G12 | Frontend integration: M19–M23 | G2, G8, G9; UI can start earlier against mocks | AC1 journey works end to end; return page never trusts URL state | `ui-ux` §5; `architecture` §6.6 |
 | G13 | Hardening and acceptance | G11, G12 | AC1–AC9 pass, including concurrency and coverage; deployment checks pass | `PRD` §7; `architecture` §11 |
@@ -310,7 +310,7 @@ G0 design approval
 
 ### 8.3 What is *not* on the critical path
 
-- Search UI, admin reports, audit views, and TTE UI can lag without blocking the first paid booking.
+- Search UI, admin reports, audit views, and Operator UI can lag without blocking the first paid booking.
 - The expire-holds job is cleanup; lazy expiry keeps correctness even if the job is late (`architecture` §10).
 - Refunds and outbox retries only matter after a successful or anomalous payment exists.
 
@@ -331,7 +331,7 @@ G0 design approval
 | Checkout | M13 | M12 | Payment E2E | Gateway initiation only | `architecture` §6.4 |
 | IPN | M14 | M12 | Payment E2E | Gateway callback only | `architecture` §6.5 |
 | Finalize | M15 | M13 or M14 plus M9 | Tickets, refunds | Shared by IPN and reconcile | `database-design` §12.2 |
-| Outbox + tickets | M16–M17 | M15 | Email/PDF, TTE | Post-confirmation side effects | `architecture` §9.3 |
+| Outbox + tickets | M16–M17 | M15 | Email/PDF, Operator | Post-confirmation side effects | `architecture` §9.3 |
 | Admin operations | M18 | M6, M11, M12, M15 | Admin UI | Consumes data that already exists | `api-specification` §15 |
 | Frontend checkout + return | M21–M22 | M20 + M11/M13/M15 | Admin UI | UI can proceed per screen as endpoints land | `ui-ux` §5 |
 | Hardening | Logging, rate limits, security headers, metrics | M3 | Release | Cross-cutting, no product dependency | `architecture` §9 |

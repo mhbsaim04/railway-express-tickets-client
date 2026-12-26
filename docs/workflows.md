@@ -3,7 +3,7 @@
 ## 1. Registration & Login
 - User registers with email+password; Better Auth creates account + JWT.
 - Login returns access/refresh tokens; protected routes verify via jose JWKS (session fallback).
-- Role assigned: passenger (default), admin/TTE by admin.
+- Role assigned: passenger (default), admin or operator by an admin.
 
 ```mermaid
 flowchart TD

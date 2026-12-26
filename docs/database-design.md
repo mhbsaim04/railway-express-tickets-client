@@ -286,7 +286,7 @@ These collections follow Better Auth's schema. Configure `modelName` so Better A
 | `email` | string | lowercase, unique |
 | `emailVerified` | boolean | default `false` |
 | `image` | string \| null | optional avatar URL |
-| `role` | string | `passenger` \| `admin` \| `tte`; server-owned, `input: false`, default `passenger` |
+| `role` | string | `passenger` \| `admin` \| `operator`; server-owned, `input: false`, default `passenger` |
 | `createdAt` | Date | |
 | `updatedAt` | Date | |
 

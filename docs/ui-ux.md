@@ -38,10 +38,10 @@ Stack: Next.js 15 App Router, Tailwind CSS, shadcn/ui. Responsive-first (mobile 
 | `/admin/users` | Users | Roles |
 | `/admin/audit` | Audit log | Filter by actor/action/date |
 
-### TTE
+### Operator
 | Route | Page | Purpose |
 |---|---|---|
-| `/tte/validate` | Validate ticket | PNR/QR lookup, result |
+| `/operator/validate` | Validate ticket | PNR/QR lookup, result |
 
 ## 2. Navigation Structure
 

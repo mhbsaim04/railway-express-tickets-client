@@ -18,7 +18,7 @@ These are explicit and editable. Change them before treating the schedule as a c
 | Week definition | 5 working days | “Week 1.5” means 1 week + 2.5 days |
 | Estimate basis | Build + test + a 10% milestone buffer | Testing is ~26% of the total; it is not deferred to the end |
 | Environment | Local single-node Mongo replica set; Vercel preview/staging; SSLCommerz sandbox | Matches `docs/architecture.md` §8 |
-| Scope | PRD MVP only: search, seats, booking, sandbox payment, e-ticket, cancellation, admin, TTE | Deferred features are excluded |
+| Scope | PRD MVP only: search, seats, booking, sandbox payment, e-ticket, cancellation, admin, Operator | Deferred features are excluded |
 | Calendar overhead | No holidays, no on-call, no unrelated work | If availability is lower, scale the duration (§7) |
 | Review latency | Same-week review; no external approval queue | A slow review adds calendar time, not effort |
 
@@ -59,7 +59,7 @@ Totals: build 13.0 weeks, test 5.35 weeks (~26%), milestone buffers 2.15 weeks, 
 | MS-05 | MS-04 | MS-04 search UI polish | Seat UI can start once availability endpoints are stable |
 | MS-06 | MS-05 | MS-07 confirmation UI | Confirmation/bookings UI can start against mocks while payments are integrated |
 | MS-07 | MS-06 | MS-08 backend | Admin backend work that does not need tickets/outbox can start after MS-06 |
-| MS-08 | MS-06, MS-07 | MS-07 late tasks | Admin UI/TTE waits for tickets/outbox; backend admin work can start earlier |
+| MS-08 | MS-06, MS-07 | MS-07 late tasks | Admin UI/Operator waits for tickets/outbox; backend admin work can start earlier |
 | MS-09 | MS-07, MS-08 | — | Requires both customer and admin journeys |
 
 The dependency graph, not the table order, is authoritative: `docs/planning/dependency_map.md` §5–§7.
@@ -98,7 +98,7 @@ With a second developer, the path can shorten at the `MS-06 → MS-07 / MS-08` f
 | Auth + catalog | MS-03, MS-04 | Auth backend and catalog data layer | Admin HTTP routes need auth |
 | Product UI | MS-04–MS-07 | Search, seat, confirmation screens can be built against the contract | Integration waits for endpoints |
 | Payments | MS-06 | Checkout and IPN are siblings after payment records | Finalize joins them |
-| Customer + admin | MS-07, MS-08 | Admin backend can start after MS-06 | Admin UI/TTE waits for tickets |
+| Customer + admin | MS-07, MS-08 | Admin backend can start after MS-06 | Admin UI/Operator waits for tickets |
 
 ### 5.2 Two-developer scenario (illustrative)
 
@@ -107,7 +107,7 @@ If a second developer is available and can own the admin stream:
 | Change | Effect |
 |---|---|
 | MS-08 backend starts at W14, in parallel with MS-07 | Admin backend finishes around W16.5 |
-| MS-08 UI/TTE starts at W16, after tickets exist | MS-08 finishes around W18.0 |
+| MS-08 UI/Operator starts at W16, after tickets exist | MS-08 finishes around W18.0 |
 | MS-09 starts at W18.0 instead of W18.5 | About **0.5–1.0 week** saved |
 | MS-04 frontend runs alongside MS-03 backend | About **0.5–1.0 week** saved earlier |
 | Illustrative total | **~19–20 weeks** instead of 22 |

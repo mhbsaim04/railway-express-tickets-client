@@ -150,7 +150,7 @@ Better Auth routes (`/api/auth/*`) return Better Auth's own error shape (`{ code
 | Role | Capabilities |
 |---|---|
 | `passenger` | Search, book, pay, view/cancel own bookings, download own ticket |
-| `tte` | Validate tickets by PNR; read-only |
+| `operator` | Validate tickets by PNR; read-only |
 | `admin` | Catalog, schedules, bookings, payments, refunds, reports, users, audit |
 
 Role is server-owned. It is never accepted from registration or profile update input. The first admin is provisioned by seed/migration, not by an API call.
@@ -161,7 +161,7 @@ Role is server-owned. It is never accepted from registration or profile update i
 |---|---|---|
 | Booking | `bookings.userId` | Admin only |
 | Payment | `payments.userId` and the parent booking | Admin only |
-| Ticket | Parent booking owner | Admin; TTE via PNR validation only |
+| Ticket | Parent booking owner | Admin; Operator via PNR validation only |
 | Seat hold | Parent booking owner | Admin (release/override) |
 
 A non-owner receives `404 NOT_FOUND` (not `403`) for read endpoints where revealing existence would leak data. Write endpoints use `403 FORBIDDEN` once the caller is authenticated and the resource is already visible to them.
@@ -208,7 +208,7 @@ An idempotent replay is a success, not an error. Only a key reused with a *diffe
 
 ## 8. Endpoint index
 
-Auth column: `public` = no token; `passenger` = any authenticated non-admin role unless noted; `owner` = resource owner; `admin`; `tte`; `gateway` = unauthenticated but only meaningful to SSLCommerz.
+Auth column: `public` = no token; `passenger` = any authenticated non-admin role unless noted; `owner` = resource owner; `admin`; `operator`; `gateway` = unauthenticated but only meaningful to SSLCommerz.
 
 | Method | Path | Auth | Idempotent | Purpose |
 |---|---|---|---|---|
@@ -233,7 +233,7 @@ Auth column: `public` = no token; `passenger` = any authenticated non-admin role
 | POST | `/api/payments/checkout` | owner | **required** | Create SSLCommerz session |
 | POST | `/api/payments/ipn` | gateway | yes | SSLCommerz IPN |
 | GET | `/api/payments/:id/status` | owner/admin | yes | Payment + booking status |
-| GET | `/api/v1/tickets/validate/:pnr` | tte/admin | yes | Ticket validation |
+| GET | `/api/v1/tickets/validate/:pnr` | operator/admin | yes | Ticket validation |
 | POST | `/api/v1/admin/stations` | admin | no | Create station |
 | PATCH | `/api/v1/admin/stations/:id` | admin | yes | Update station |
 | DELETE | `/api/v1/admin/stations/:id` | admin | yes | Retire station |
@@ -1119,11 +1119,11 @@ sequenceDiagram
 
 `refundStatus` moves independently: `none → pending → processing → refunded`, or `processing → failed → processing` on bounded outbox retries.
 
-## 14. Tickets and TTE validation
+## 14. Tickets and Operator validation
 
 ### 14.1 GET /api/v1/tickets/validate/:pnr
 
-- Auth: `tte` or `admin`.
+- Auth: `operator` or `admin`.
 - Path: `pnr` must match `^[0-9A-HJKMNP-TV-Z]{8}$`.
 - Response `200`:
 
@@ -1152,13 +1152,13 @@ sequenceDiagram
 ```
 
 - `valid` is true only when the booking is `confirmed`, `paymentStatus = paid`, and the departure is within the allowed window (default: 4 h before to 2 h after departure). Outside the window, `valid: false` with `reason`.
-- Response for a non-confirmed booking is still `200` with `valid: false`, so the TTE UI can explain why.
+- Response for a non-confirmed booking is still `200` with `valid: false`, so the Operator UI can explain why.
 - Errors: `400 VALIDATION_ERROR` (bad PNR format), `403 FORBIDDEN`, `404 INVALID_TICKET` (unknown PNR).
 - Validation attempts are audit-logged with actor, PNR, result, and timestamp.
 
 ### 14.2 Ticket PDF
 
-`GET /api/v1/bookings/:id/ticket` is documented in §12.7. TTE validation never returns the PDF; it returns the minimal journey and passenger data needed for inspection.
+`GET /api/v1/bookings/:id/ticket` is documented in §12.7. Operator validation never returns the PDF; it returns the minimal journey and passenger data needed for inspection.
 
 ## 15. Admin operations
 
@@ -1392,10 +1392,10 @@ Response includes per schedule: `seatsTotal`, `seatsConfirmed`, `seatsHeld`, `lo
 `PATCH /api/v1/admin/users/:id/role`
 
 ```json
-{ "role": "tte" }
+{ "role": "operator" }
 ```
 
-- `role` enum: `passenger`, `admin`, `tte`.
+- `role` enum: `passenger`, `admin`, `operator`.
 - Cannot change your own role (`409 SELF_ROLE_CHANGE_FORBIDDEN`).
 - Cannot demote the last remaining admin (`409 LAST_ADMIN`).
 - The change is audited and takes effect on the next authorization check (admin mutations re-read `users.role`).

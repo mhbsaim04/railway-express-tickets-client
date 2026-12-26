@@ -55,7 +55,7 @@ Each rule is explicit and testable.
 ## Admin Permissions
 - BR35 Admin role can CRUD stations, trains, coaches, schedules, fares.
 - BR36 Finance role can view payments/refunds/reports; cannot edit catalog.
-- BR37 TTE role can validate tickets only.
+- BR37 Operator role can validate tickets only.
 - BR38 Super admin manages users/roles/config/audit log.
 - BR39 All admin mutations are audit-logged with actor and timestamp.
 

@@ -511,7 +511,7 @@ paths:
   /api/v1/tickets/validate/{pnr}:
     get:
       tags: [Tickets]
-      summary: Validate a ticket as TTE or admin
+      summary: Validate a ticket as operator or admin
       security:
         - BearerAuth: []
       parameters:
@@ -1376,7 +1376,7 @@ components:
       enum: [general, sleeper, ac, business]
     UserRole:
       type: string
-      enum: [passenger, tte, admin]
+      enum: [passenger, operator, admin]
     BookingStatus:
       type: string
       enum: [held, confirmed, cancelled, expired]

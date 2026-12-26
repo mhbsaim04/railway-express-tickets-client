@@ -37,7 +37,7 @@ gate; do not start the next step until the gate passes.
 | 12 | Auth and profile | `/login`, `/register`, `/profile` |
 | 13 | Admin dashboard and catalog | `/admin/**` |
 | 14 | Admin operations | `/admin/{bookings,payments,reports,users,audit}` |
-| 15 | TTE validation | `/tte/validate` |
+| 15 | Operator validation | `/operator/validate` |
 | 16 | States and feedback | shared components |
 | 17 | Responsive and accessibility pass | all routes |
 | 18 | Design QA and handoff | — |
@@ -56,7 +56,7 @@ client/ is Next.js 15 App Router + TypeScript + Tailwind CSS 4 + shadcn/ui
 
 Read before writing code:
 - docs/ui-ux.md — approved routes, components, responsive and state rules
-- docs/PRD.md — roles (passenger, admin, TTE) and MVP scope
+- docs/PRD.md — roles (passenger, admin, operator) and MVP scope
 - docs/business-rules.md — booking, hold, cancellation, payment rules
 - docs/workflows.md — passenger and admin flows
 - docs/api-specification.md — envelopes, error codes, decimal-string money
@@ -97,7 +97,7 @@ docs/design/00-brief.md that confirms:
 1. The three roles and the jobs each one hires the app to do.
 2. The end-to-end passenger flow, in order, with the route for each screen.
 3. The admin flow, grouped as Catalog, Operations, Insight, and Access.
-4. The TTE flow.
+4. The Operator flow.
 5. The data each screen needs, mapped to the documented API shapes. List any
    field that is not yet specified as an open question.
 6. The five states every data screen must handle: loading, empty, error, partial,
@@ -195,7 +195,7 @@ Admin shell:
 - Sidebar items use icons plus labels; the current item has a rail-green edge
   marker, not a filled pill.
 
-TTE shell:
+Operator shell:
 - Minimal header with wordmark and sign-out. No passenger navigation.
 
 Rules:
@@ -209,7 +209,7 @@ Deliverables:
 - client/src/components/layout/admin-sidebar.tsx
 - client/src/components/layout/admin-topbar.tsx
 - client/src/components/layout/route-strip.tsx
-- Shell layouts for (public), (booking), (dashboard), admin, and tte.
+- Shell layouts for (public), (booking), (dashboard), admin, and operator.
 
 Done when keyboard tab order is logical, the mobile drawer traps focus, and the
 shells render with placeholder children at 360/768/1280 px.
@@ -628,10 +628,10 @@ Done when each table has loading, empty, error, and filtered-empty states.
 
 ---
 
-## Step 15 — TTE validation
+## Step 15 — Operator validation
 
 ```text
-Design client/src/app/tte/validate/page.tsx.
+Design client/src/app/operator/validate/page.tsx.
 
 Job: validate a ticket in seconds, often on a phone in poor light.
 
@@ -730,7 +730,7 @@ Review:
    seats, checkout, payment, return, confirmation, bookings, cancel.
 2. Walk the admin flow: create catalog, publish a schedule, inspect a booking,
    refund a payment, change a role, read the audit log.
-3. Walk the TTE flow.
+3. Walk the Operator flow.
 4. Capture screenshots at 360, 768, and 1280 px for each key screen.
 5. Check copy consistency: one name per action, sentence case, no filler.
 6. Check that no screen invents an endpoint or trusts URL data.
@@ -768,7 +768,7 @@ is expressed as tasks rather than vague notes.
 - [ ] Step 12 auth and profile
 - [ ] Step 13 admin dashboard and catalog
 - [ ] Step 14 admin operations
-- [ ] Step 15 TTE
+- [ ] Step 15 Operator
 - [ ] Step 16 states
 - [ ] Step 17 accessibility audit
 - [ ] Step 18 handoff

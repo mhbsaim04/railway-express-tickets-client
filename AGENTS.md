@@ -33,7 +33,7 @@ npm run check      # node --check on entry/config/db files
 - `server/index.js` is the only entry: connect Mongo, `createApp()`, default-export the app, and `listen` only when `!process.env.VERCEL`. Keep it Vercel-compatible.
 - Mongo is the only durable state; no in-memory state is authoritative across invocations.
 - Auth: Better Auth runs inside Express (not Next.js). Protected APIs try a Bearer JWT (`jose` + JWKS) first, then the session cookie, else `401`. Mutations require the Bearer JWT; the cookie alone cannot mutate. The JWT stays in memory only, is never logged or placed in URLs, and is cleared on `401`.
-- Role checks: JWT `role` is coarse gating. Admin mutations re-read `users.role` from Mongo and write an audit record. TTE is validation-only.
+- Role checks: JWT `role` is coarse gating. Admin mutations re-read `users.role` from Mongo and write an audit record. Operator is validation-only.
 - `server/app.js` owns middleware order. Better Auth must mount at `/api/auth` before `express.json()`; do not reorder.
 - Seat holds expire lazily on read; correctness must not depend on the cron/sweeper firing. Allocation uses per-seat `seat_inventory` documents with atomic interval updates, never query-then-insert overlap checks.
 - Mount domain routers in `server/routes/index.js` under `/api/v1`; SSLCommerz callbacks use the stable `/api/payments/*` alias.

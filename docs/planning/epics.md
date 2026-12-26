@@ -39,7 +39,7 @@ Rules:
 | EP-09 | IPN, Validation, and Confirmation | MS-06 | M14–M15, M22 partial | `PAY-011`–`PAY-025`, `FE-012`, `FE-013` | Not Started |
 | EP-10 | Tickets, Confirmation, and Customer Bookings | MS-07 | M16–M17, M20–M22 | `BE-022`–`BE-026`, `BOOK-016`, `FE-014`–`FE-020`, `QA-007`, `QA-008` | Not Started |
 | EP-11 | Admin Backend Operations | MS-08 | M18 | `ADM-005`–`ADM-010` | Not Started |
-| EP-12 | Admin Console and TTE | MS-08 | M23 | `ADM-011`–`ADM-015` | Not Started |
+| EP-12 | Admin Console and Operator | MS-08 | M23 | `ADM-011`–`ADM-015` | Not Started |
 | EP-13 | QA, Security, and Deployment | MS-09 | All | `BE-027`, `QA-005`, `QA-009`–`QA-014`, `QA-016`–`QA-018` | Not Started |
 
 Counts: **13 epics**, **148 tasks**. Task status and effort live in `task_breakdown.md`; this file does not duplicate them.
@@ -231,7 +231,7 @@ Counts: **13 epics**, **148 tasks**. Task status and effort live in `task_breakd
 
 **Objective:** A passenger can complete the full journey in the product UI and end with a valid e-ticket or a correct cancellation and refund.
 
-**Scope:** Ticket PDF and QR, download and TTE validation endpoints, outbox worker and email adapter, confirmation page, bookings list and detail, cancellation and refund display, return and polling, global states, responsive and accessibility passes, E2E happy path and cancellation path.
+**Scope:** Ticket PDF and QR, download and Operator validation endpoints, outbox worker and email adapter, confirmation page, bookings list and detail, cancellation and refund display, return and polling, global states, responsive and accessibility passes, E2E happy path and cancellation path.
 
 **Dependencies:** EP-09; EP-05 and EP-07 for the customer UI.
 
@@ -267,20 +267,20 @@ Counts: **13 epics**, **148 tasks**. Task status and effort live in `task_breakd
 
 ---
 
-### EP-12 — Admin Console and TTE
+### EP-12 — Admin Console and Operator
 
-**Objective:** An admin can perform every documented operation from the UI, and a TTE can validate a ticket.
+**Objective:** An admin can perform every documented operation from the UI, and an operator can validate a ticket.
 
-**Scope:** Admin shell and tables, catalog and route editor, schedule editor, bookings/payments/refunds/reports/users/audit screens, TTE validation console.
+**Scope:** Admin shell and tables, catalog and route editor, schedule editor, bookings/payments/refunds/reports/users/audit screens, Operator validation console.
 
-**Dependencies:** EP-11; EP-10 for tickets and TTE backend; EP-03 for role gating.
+**Dependencies:** EP-11; EP-10 for tickets and Operator backend; EP-03 for role gating.
 
 **Exit criteria:**
 
 - A passenger cannot see or call the admin console.
 - Publish and repair show the server-returned counts; cancel warns about affected bookings.
 - Refund and role change require confirmation.
-- A TTE can validate a confirmed ticket and sees status, journey, passengers, and seats.
+- An operator can validate a confirmed ticket and sees status, journey, passengers, and seats.
 - An unknown PNR shows a clear error.
 
 **Status:** Not Started.
@@ -318,7 +318,7 @@ Counts: **13 epics**, **148 tasks**. Task status and effort live in `task_breakd
 | MS-05 | EP-06, EP-07 | Holds and bookings are concurrency-safe |
 | MS-06 | EP-08, EP-09 | Sandbox payment confirms exactly once |
 | MS-07 | EP-10 | Search to e-ticket to cancellation works end to end |
-| MS-08 | EP-11, EP-12 | Admin and TTE operations work from the UI |
+| MS-08 | EP-11, EP-12 | Admin and Operator operations work from the UI |
 | MS-09 | EP-13 | Acceptance criteria pass on staging; rollback demonstrated |
 
 ---

@@ -3,7 +3,7 @@
 ## Roles
 - Passenger: searches trains, selects seats, books, pays, receives e-ticket, cancels booking.
 - Admin: manages trains, routes, schedules, fares, and views bookings.
-- TTE: verifies tickets onboard via QR validation endpoint.
+- Operator: verifies tickets onboard via QR validation endpoint.
 
 ## MVP Flows (one line each)
 - Search trains: passenger enters origin, destination, date, class; results list trains with availability.

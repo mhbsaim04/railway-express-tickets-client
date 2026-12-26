@@ -9,7 +9,7 @@
 ## 2. User Roles
 - Passenger: search, book, pay, manage/cancel bookings, download e-tickets.
 - Admin: manage catalog (stations, trains, coaches, schedules, fares), view bookings/payments/reports.
-- TTE: validate tickets via QR scan.
+- Operator: validate tickets via QR scan.
 
 ## 3. Functional Requirements
 - FR1 Search trains by origin, destination, date, class.
@@ -21,7 +21,7 @@
 - FR7 Cancel booking per policy; release seats; refund (sandbox).
 - FR8 Admin CRUD for stations/trains/coaches/schedules/fares.
 - FR9 Admin view bookings, payments, reports.
-- FR10 TTE ticket validation endpoint.
+- FR10 Operator ticket validation endpoint.
 - FR11 Auth: register/login, JWT, role-based access.
 - FR12 Concurrency-safe seat allocation over journey segments.
 
@@ -34,10 +34,10 @@
 - NFR6 Responsive web; accessibility baseline (WCAG AA target).
 
 ## 5. MVP Scope
-- Web app (passenger + admin) + TTE validation.
+- Web app (passenger + admin) + Operator validation.
 - Simulated inventory; sandbox payments.
 - Seat maps for 2 coach templates.
-- Roles: Passenger, Admin, TTE.
+- Roles: Passenger, Admin, Operator.
 - Booking lifecycle: hold → pay → confirm → cancel.
 - E-ticket PDF + QR.
 - Basic reports (revenue, occupancy, cancellations).
@@ -59,6 +59,6 @@
 - AC4 Expired hold releases seat within TTL + sweeper window.
 - AC5 Cancelled booking releases seats and initiates refund.
 - AC6 Admin can create schedule and it appears in search.
-- AC7 TTE validation endpoint returns correct booking status.
+- AC7 Operator validation endpoint returns correct booking status.
 - AC8 All domain tests pass; coverage ≥ 80%.
 - AC9 App runs locally via Docker Compose with documented steps.

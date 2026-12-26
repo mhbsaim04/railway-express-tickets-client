@@ -27,7 +27,7 @@ A milestone is a verifiable achievement with a demo and an exit test. “Complet
 | MS-05 | Booking and Seat Allocation | G5–G6 | EP-06, EP-07 | M9–M11, M21 partial | A passenger can hold seats and create a booking; concurrency is safe |
 | MS-06 | SSLCommerz Payment Integration | G7–G9 | EP-08, EP-09 | M12–M15, M21–M22 partial | A sandbox payment confirms a booking exactly once; anomalies refund |
 | MS-07 | Complete Customer Booking Journey | G10 and the customer part of G12 | EP-10 | M16–M17, M20–M22 | Search → seat → pay → e-ticket → cancel works end to end |
-| MS-08 | Admin Functionality | G11 and the admin part of G12 | EP-11, EP-12 | M18, M23 | Admin and TTE can perform every documented operation |
+| MS-08 | Admin Functionality | G11 and the admin part of G12 | EP-11, EP-12 | M18, M23 | Admin and Operator can perform every documented operation |
 | MS-09 | QA and Deployment Readiness | G13 | EP-13 | All | Acceptance criteria pass on a staging deployment |
 
 ---
@@ -49,7 +49,7 @@ Epic objectives and exit criteria are in `docs/planning/epics.md`.
 | EP-09 | IPN, Validation, and Confirmation | MS-06 | M14–M15, M22 |
 | EP-10 | Tickets, Confirmation, and Customer Bookings | MS-07 | M16–M17, M20–M22 |
 | EP-11 | Admin Backend Operations | MS-08 | M18 |
-| EP-12 | Admin Console and TTE | MS-08 | M23 |
+| EP-12 | Admin Console and Operator | MS-08 | M23 |
 | EP-13 | QA, Security, and Deployment | MS-09 | All |
 
 ---
@@ -77,7 +77,7 @@ Epic objectives and exit criteria are in `docs/planning/epics.md`.
 
 - [ ] Every document listed above is reviewed and its supersessions are accepted.
 - [ ] Each blocking verification item is either answered or deferred with an owner and a target milestone.
-- [ ] Roles are frozen as `passenger`, `admin`, `tte`, or an approved change is recorded.
+- [ ] Roles are frozen as `passenger`, `admin`, `operator`, or an approved change is recorded.
 - [ ] The Docker Compose question in PRD NFR4/AC9 is resolved or AC9 is formally amended.
 - [ ] No document contains an unresolved `TODO`/`TBD` that changes an endpoint, schema, or status transition.
 - [ ] The milestone/timeline/task IDs are consistent across the three planning documents.
@@ -153,7 +153,7 @@ Epic objectives and exit criteria are in `docs/planning/epics.md`.
 - Model mapping for `users`, `sessions`, `accounts`, `verifications`, and `jwks`; `role` is server-owned.
 - `/api/auth/*` mounted before `express.json()`.
 - JWT/JWKS verification middleware with session-collection fallback.
-- RBAC middleware with admin role re-read and TTE scope.
+- RBAC middleware with admin role re-read and Operator scope.
 - `GET /api/v1/me`.
 - Login and register pages; auth client that keeps the JWT in memory.
 - Auth tests for sign-up, sign-in, sign-out, token, JWKS, 401, 403, and expired tokens.
@@ -165,7 +165,7 @@ Epic objectives and exit criteria are in `docs/planning/epics.md`.
 - [ ] `POST /api/auth/sign-up/email`, `sign-in/email`, `sign-out`, `GET /get-session`, `GET /token`, and `GET /jwks` work.
 - [ ] A valid Bearer JWT reaches a protected route; an expired or malformed token returns `401 UNAUTHENTICATED`.
 - [ ] A demoted admin’s stale token cannot complete an admin mutation (`403 ROLE_CHANGED`).
-- [ ] TTE can call only the ticket-validation scope.
+- [ ] Operator can call only the ticket-validation scope.
 - [ ] The client stores the JWT in memory only and clears it on 401.
 - [ ] The Next rewrite preserves the Better Auth session cookie in preview/staging.
 
@@ -173,7 +173,7 @@ Epic objectives and exit criteria are in `docs/planning/epics.md`.
 
 - Integration tests for every Better Auth endpoint used by the client.
 - JWT tests: valid, expired, wrong `aud`, wrong `iss`, unknown `kid`, JWKS unavailable → session fallback.
-- RBAC tests: passenger, admin, tte, demoted admin, missing token.
+- RBAC tests: passenger, admin, operator, demoted admin, missing token.
 - Frontend tests: login form, register form, 401 redirect, token refresh via `/api/auth/token`.
 - Manual cookie check through the Next rewrite.
 
@@ -333,7 +333,7 @@ Epic objectives and exit criteria are in `docs/planning/epics.md`.
 **Deliverables:**
 
 - Ticket PDF with PNR and QR, available only for confirmed bookings.
-- Ticket download endpoint and TTE validation endpoint.
+- Ticket download endpoint and Operator validation endpoint.
 - Outbox worker for ticket email, refund, and admin alert.
 - Confirmation page with PNR, QR, and download.
 - Bookings list and detail with server-computed actions.
@@ -371,7 +371,7 @@ Epic objectives and exit criteria are in `docs/planning/epics.md`.
 
 ### MS-08 — Admin Functionality
 
-**Objective:** An admin can operate the catalog, schedules, bookings, payments, refunds, reports, users, and audit log; a TTE can validate a ticket.
+**Objective:** An admin can operate the catalog, schedules, bookings, payments, refunds, reports, users, and audit log; an operator can validate a ticket.
 
 **Included epics:** EP-11, EP-12.
 
@@ -383,7 +383,7 @@ Epic objectives and exit criteria are in `docs/planning/epics.md`.
 - User list and role change.
 - Audit log viewer.
 - Admin shell, catalog tables/dialogs, route editor, schedule editor with publish/cancel/repair.
-- TTE validation console.
+- Operator validation console.
 
 **Dependencies:** MS-04, MS-05, MS-06, and MS-07 for tickets/outbox.
 
@@ -395,17 +395,17 @@ Epic objectives and exit criteria are in `docs/planning/epics.md`.
 - [ ] Revenue and occupancy reports reconcile with the underlying bookings/payments for a seeded date range.
 - [ ] An admin can create and publish a schedule that appears in search.
 - [ ] An admin can cancel a schedule and see the queued cancellations/refunds.
-- [ ] A TTE can validate a PNR and sees the booking status and passenger/seat details.
+- [ ] An operator can validate a PNR and sees the booking status and passenger/seat details.
 - [ ] An unknown or invalid PNR returns `404 INVALID_TICKET`.
 
 **Testing requirements:**
 
-- Authorization tests for every admin endpoint and the TTE endpoint.
+- Authorization tests for every admin endpoint and the Operator endpoint.
 - Audit tests: one row per mutation, redacted before/after, no identity numbers.
 - Refund idempotency test.
 - Report correctness test against a fixed dataset.
 - Admin UI tests: table filters, pagination, dialogs, role change confirmation.
-- Manual test: TTE validates a real confirmed ticket and a cancelled one.
+- Manual test: Operator validates a real confirmed ticket and a cancelled one.
 
 **Completion criteria:**
 
