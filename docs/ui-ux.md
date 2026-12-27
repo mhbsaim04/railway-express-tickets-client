@@ -8,6 +8,7 @@ Stack: Next.js 15 App Router, Tailwind CSS, shadcn/ui. Responsive-first (mobile 
 | Route | Page | Purpose |
 |---|---|---|
 | `/` | Home | Hero search widget, promotions, popular routes |
+| `/dashboard` | Passenger dashboard | Post-auth landing: greeting, upcoming journeys, account details |
 | `/search` | Search results | Trains for origin/destination/date/class |
 | `/trains/[scheduleId]` | Journey detail | Route stops, timings, fares, coach summary |
 | `/trains/[scheduleId]/seats` | Seat selection | Coach tabs + interactive seat map |
@@ -45,7 +46,7 @@ Stack: Next.js 15 App Router, Tailwind CSS, shadcn/ui. Responsive-first (mobile 
 
 ## 2. Navigation Structure
 
-- **Public header:** logo, Search, My Bookings (if logged in), Login/Register, avatar menu.
+- **Public header:** logo, Search, Dashboard and My Bookings (if logged in), Login/Register, signed-in user chip with initials, name, role, and sign out; mobile shows the initials avatar beside the menu.
 - **Passenger sidebar (mobile drawer):** Search, My Bookings, Profile.
 - **Admin sidebar (desktop) / sheet (mobile):** Dashboard, Catalog (Stations, Trains, Routes, Schedules), Operations (Bookings, Payments), Reports, Users, Audit.
 - **Breadcrumbs** on detail pages.

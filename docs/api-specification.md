@@ -380,12 +380,14 @@ Train search across published, bookable schedules.
 | `origin` | string | yes | 3–5 uppercase station code |
 | `destination` | string | yes | 3–5 uppercase station code; must differ from `origin` |
 | `date` | string | yes | `YYYY-MM-DD`, today or later in Dhaka time |
-| `class` | enum | no | `general`, `sleeper`, `ac`, `business` |
-| `passengers` | int | no | 1–6; filters schedules with enough contiguous availability |
+| `class` | enum | no | `general`, `sleeper`, `ac`, `business`; keeps only schedules with available seats in that class |
+| `passengers` | int | no | 1–6; keeps schedules with at least that many available seats in the chosen class (or in any single class) |
+| `sort` | enum | no | `departureAsc` (default), `departureDesc`, `durationAsc`, `fareAsc`, `fareDesc`; fare sorts use the selected class fare, else the cheapest class with availability |
 | `page` | int | no | default 1 |
 | `limit` | int | no | default 20, max 50 |
 
-- Server behaviour: resolve the station pair through `routes.pairs`, join `schedules` with `status: "scheduled"` on that Dhaka service date, and compute availability from `seat_inventory` for `[fromIdx, toIdx)` at request time.
+- Server behaviour: resolve the station pair through `routes.pairs`, join `schedules` with `status: "scheduled"` and a future `departureTime` on that Dhaka service date, exclude retired trains/routes, and compute availability from `seat_inventory` for `[fromIdx, toIdx)` at request time. Filters and sorting are applied before pagination, so `meta.total` counts filtered results.
+- Each result's `departureTime`/`arrivalTime`/`durationMin` describe the requested segment (origin departure offset → destination arrival offset), `route.distanceKm` is the segment distance, and `seatTotals` counts seeded inventory documents per class alongside the available-seat `availability` counts.
 - Response `200`:
 
 ```json
@@ -451,7 +453,8 @@ Train search across published, bookable schedules.
 }
 ```
 
-- Errors: `404 NOT_FOUND` (unknown or retired), `400 VALIDATION_ERROR` (bad ObjectId).
+- The route also carries `totalDistanceKm`; stops carry `stationId` plus a `station` summary `{ id, code, name, city }` (or `null`); each coach carries its `layout`. `durationMin` is the full origin-departure to destination-arrival span.
+- Errors: `404 NOT_FOUND` (unknown or retired train/route), `400 VALIDATION_ERROR` (bad ObjectId).
 
 ### 10.4 GET /api/v1/schedules/:id/seats
 
@@ -494,8 +497,9 @@ Train search across published, bookable schedules.
 
 - `status` is derived for the requested segment: `available` = no overlapping unexpired interval; `held` = a live hold overlaps; `booked` = a confirmed interval overlaps.
 - Expired holds are ignored immediately (`heldUntil <= now`), even before the sweeper removes them.
+- Each coach also carries its `layout` so clients can render the grid. If any expected `seat_inventory` document is missing, the endpoint returns `503 INVENTORY_NOT_SEEDED` (repair via the admin publish/repair endpoints) rather than guessing availability.
 - Cache: `Cache-Control: public, max-age=5` for anonymous requests; `private, no-store` when the request carries an `Authorization` header.
-- Errors: `400 INVALID_SEGMENT`, `404 NOT_FOUND`, `409 SCHEDULE_NOT_BOOKABLE`.
+- Errors: `400 INVALID_SEGMENT`, `404 NOT_FOUND`, `409 SCHEDULE_NOT_BOOKABLE` (status not `scheduled`, or already departed), `503 INVENTORY_NOT_SEEDED`.
 
 ## 11. Seat holds
 
@@ -1176,22 +1180,35 @@ sequenceDiagram
 
 | Method | Path | Body | Success |
 |---|---|---|---|
+| GET | `/api/v1/admin/stations?q=&active=&page=&limit=` | none | `200` paginated stations |
 | POST | `/api/v1/admin/stations` | `{ code, name, city, active? }` | `201` station |
+| GET | `/api/v1/admin/stations/:id` | none | `200` station |
 | PATCH | `/api/v1/admin/stations/:id` | partial `{ name?, city?, active? }`; `code` is immutable | `200` station |
 | DELETE | `/api/v1/admin/stations/:id` | none | `204`, or `409 STATION_IN_USE` |
 
-Validation: `code` 3–5 uppercase A–Z, unique; `name`/`city` 1–120. A station referenced by any route stop cannot be deleted; retire it instead.
+Admin station fields: the public station fields plus `version`, `createdAt`, `updatedAt`. Lists include retired stations and use the standard pagination envelope (`page` default 1, `limit` default 20, max 100), sorted by `code`; `q` matches `code`, `name`, or `city` case-insensitively. `active=true` matches documents not explicitly retired (`active !== false`); omit `active` to return both active and retired rows.
+
+Validation: `code` 3–5 uppercase A–Z, unique (`409 CONFLICT`, `details[].path = "code"`); `name`/`city` 1–120; `PATCH` must include at least one field; optional `If-Match: "<version>"` returns `409 VERSION_CONFLICT` when stale. A station referenced by any route stop cannot be hard-deleted (`409 STATION_IN_USE`); retire it with `active: false` instead. Unreferenced stations are hard-deleted with `204`. Every mutation writes an audit row (`station.create`, `station.update`, `station.delete`).
 
 ### 15.3 Trains, coaches, and seats
 
 | Method | Path | Body | Success |
 |---|---|---|---|
+| GET | `/api/v1/admin/trains?q=&active=&page=&limit=` | none | `200` paginated trains |
 | POST | `/api/v1/admin/trains` | `{ number, name, operator }` | `201` train |
-| PATCH | `/api/v1/admin/trains/:id` | partial `{ name?, operator?, active? }` | `200` train |
+| GET | `/api/v1/admin/trains/:id` | none | `200` train |
+| PATCH | `/api/v1/admin/trains/:id` | partial `{ name?, operator?, active? }`; `number` is immutable | `200` train |
 | DELETE | `/api/v1/admin/trains/:id` | none | `204`, or `409 TRAIN_IN_USE` |
-| POST | `/api/v1/admin/trains/:id/coaches` | `{ code, class, seatCount, layout }` | `201` coach + seats |
-| PATCH | `/api/v1/admin/coaches/:id` | partial `{ active?, layout? }` | `200` coach |
-| DELETE | `/api/v1/admin/coaches/:id` | none | `204` (retire) |
+| GET | `/api/v1/admin/trains/:id/coaches?active=&page=&limit=` | none | `200` paginated coaches |
+| POST | `/api/v1/admin/trains/:id/coaches` | `{ code, class, seatCount, layout }` | `201` `{ coach, seats }` |
+| GET | `/api/v1/admin/coaches/:id` | none | `200` coach |
+| PATCH | `/api/v1/admin/coaches/:id` | partial `{ active?, layout?, class?, seatCount? }` | `200` coach |
+| DELETE | `/api/v1/admin/coaches/:id` | none | `204` (retire if scheduled, else delete) |
+| GET | `/api/v1/admin/coaches/:id/seats?active=&page=&limit=` | none | `200` paginated seats |
+
+Train fields: `id`, `number`, `name`, `operator`, `active`, `version`, `createdAt`, `updatedAt`, `coachCount`, `activeCoachCount`. `number` is unique across trains (`409 CONFLICT`, `details[].path = "number"`). A train referenced by any coach or schedule returns `409 TRAIN_IN_USE` on delete; retire it with `active: false` instead. An unreferenced train is hard-deleted with `204`. Retired trains cannot receive new coaches (`400 VALIDATION_ERROR`, `details[].path = "trainId"`). `PATCH` bodies must include at least one field; optional `If-Match` behaves as in §15.1.
+
+Coach fields: `id`, `trainId`, `code`, `class`, `seatCount`, `layout`, `active`, `version`, `createdAt`, `updatedAt`. Seat fields: `id`, `trainId`, `coachId`, `seatNumber`, `class`, `position: { row, column }`, `active`; seats are listed in row-major order (`position.row`, then `position.column`).
 
 Coach creation:
 
@@ -1204,18 +1221,24 @@ Coach creation:
 }
 ```
 
-- `code` unique per train; `class` enum; `seatCount` 1–120; `layout.rows * layout.columns >= seatCount`.
-- The API generates `seats` rows (`seatNumber`, `position`, `class`, `trainId`, `coachId`) in the same transaction. Seat numbers follow `row + column letter` (for example `3B`) and are unique per coach.
-- `class` and `seatCount` are immutable once any schedule for the train has been published, because existing `seat_inventory` and bookings depend on them. Attempting to change them returns `409 COACH_LAYOUT_LOCKED`.
-- Coaches and trains referenced by a schedule or booking cannot be hard-deleted; retire with `active: false`.
+- `code` unique per train (`409 CONFLICT`, `details[].path = "code"`); `class` enum; `seatCount` 1–120; `layout.rows` 1–120, `layout.columns` 1–12, `1 <= layout.aisleAfter < layout.columns`; `layout.rows * layout.columns >= seatCount`.
+- The API generates `seats` rows (`seatNumber`, `position`, `class`, `trainId`, `coachId`) in the same transaction and returns `{ coach, seats }`. Seat numbers follow `row + column letter` (for example `3B`) in row-major order and are unique per coach.
+- `class`, `seatCount`, and `layout.columns` are locked once any schedule exists for the train, because existing `seat_inventory` and bookings depend on them. Attempting to change them returns `409 COACH_LAYOUT_LOCKED`; `layout.rows` and `layout.aisleAfter` remain editable within capacity and do not regenerate seats while locked.
+- While no schedule references the train, changing `class`, `seatCount`, or `layout.columns` deletes and regenerates the coach's seats in the same transaction and returns the updated coach.
+- `DELETE` on a coach whose train has any schedule retires it (`active: false`, version incremented, seats kept) and returns `204`; the call is idempotent when already retired. When no schedule references the train, the coach and its seats are hard-deleted with `204`.
+- Every mutation writes an audit row (`train.create`, `train.update`, `train.delete`, `coach.create`, `coach.update`, `coach.retire`, `coach.delete`).
 
 ### 15.4 Routes
 
 | Method | Path | Body | Success |
 |---|---|---|---|
+| GET | `/api/v1/admin/routes?q=&active=&page=&limit=` | none | `200` paginated routes |
 | POST | `/api/v1/admin/routes` | `{ name, stops[], active? }` | `201` route with derived `pairs` |
-| PATCH | `/api/v1/admin/routes/:id` | partial `{ name?, active? }`; stops immutable once used | `200` route |
-| DELETE | `/api/v1/admin/routes/:id` | none | `204` (retire) |
+| GET | `/api/v1/admin/routes/:id` | none | `200` route |
+| PATCH | `/api/v1/admin/routes/:id` | partial `{ name?, active?, stops? }`; `stops` rejected once used by a schedule | `200` route |
+| DELETE | `/api/v1/admin/routes/:id` | none | `204` (retire if scheduled, else delete) |
+
+Route fields: `id`, `name`, `stops[]` (each stop plus a `station` summary `{ id, code, name, city, active }` or `null`), `pairs[]` (`fromStationId`, `toStationId`, `fromIdx`, `toIdx`, `distanceKm`), `totalDistanceKm`, `active`, `version`, `createdAt`, `updatedAt`. `q` matches `name` case-insensitively.
 
 `stops[]` shape:
 
@@ -1229,20 +1252,26 @@ Coach creation:
 
 Validation:
 
-- At least 2 stops; unique `stationId` within a route; `sequence` strictly ascending from 0.
-- `distanceKm` non-decreasing; `arrivalOffsetMin`/`departureOffsetMin` non-decreasing; first stop's `departureOffsetMin = 0`; last stop's `arrivalOffsetMin = departureOffsetMin`.
-- `pairs` is regenerated for every ordered station pair on every route write. Clients never send `pairs`.
-- Changing stops when schedules reference the route returns `409 ROUTE_IN_USE`, because segment indexes would shift. Create a new route instead.
+- 2–200 stops; unique `stationId` within a route; each station must exist and be active; `sequence` strictly ascending from 0.
+- `distanceKm` a non-negative decimal string with exactly two decimals and non-decreasing; `arrivalOffsetMin`/`departureOffsetMin` non-negative integers and non-decreasing; each stop's `arrivalOffsetMin <= departureOffsetMin`; arrival at a stop cannot precede departure from the previous stop; first stop's `departureOffsetMin = 0`; last stop's `arrivalOffsetMin = departureOffsetMin`.
+- `pairs` is regenerated for every ordered station pair on every route write. Clients never send `pairs` (unknown fields are rejected with `400 VALIDATION_ERROR`).
+- A `PATCH` without `stops` (for example renaming or retiring) is allowed even when schedules reference the route and regenerates `pairs`/`totalDistanceKm` from the stored stops.
+- Changing `stops` when schedules reference the route returns `409 ROUTE_IN_USE`, because segment indexes would shift. Create a new route instead.
+- `DELETE` retires a route referenced by any schedule (`active: false`, version incremented, idempotent when already retired) and hard-deletes an unreferenced route; both return `204`. Every mutation writes an audit row (`route.create`, `route.update`, `route.retire`, `route.delete`).
 
 ### 15.5 Schedules
 
 | Method | Path | Body | Success |
 |---|---|---|---|
+| GET | `/api/v1/admin/schedules?q=&status=&date=&trainId=&routeId=&page=&limit=` | none | `200` paginated schedules |
 | POST | `/api/v1/admin/schedules` | `{ trainId, routeId, date, departureTime, fareByClass }` | `201` schedule + `inventorySeeded` |
+| GET | `/api/v1/admin/schedules/:id` | none | `200` schedule |
 | PATCH | `/api/v1/admin/schedules/:id` | partial `{ departureTime?, arrivalTime?, fareByClass?, status? }` | `200` |
 | POST | `/api/v1/admin/schedules/:id/publish` | none | `200` publish result |
 | POST | `/api/v1/admin/schedules/:id/cancel` | `{ reason }` | `202` cancellation job summary |
 | POST | `/api/v1/admin/schedules/:id/repair-inventory` | none | `200` seed/repair result |
+
+Admin schedule fields: `id`, `train { id, number, name, operator }`, `route { id, name }`, `date`, `departureTime`, `arrivalTime`, `durationMin`, `status`, `fareByClass`, `currency`, `version`, timestamps, plus `seatsExpected`/`seatsPresent` inventory counts (and `inventorySeeded`/`inventorySeats` on create). Lists sort by service date then departure; `q` matches train number/name/operator or route name.
 
 Creation validation:
 
@@ -1265,17 +1294,18 @@ Publish:
 
 `PATCH` rules:
 
-- Before the first booking: times and fares may change.
-- After any booking exists: only `status` may change (`scheduled` ↔ `cancelled` is not allowed here; use cancel), and fare edits are rejected (`409 SCHEDULE_LOCKED`) because fares are snapshotted into bookings.
-- Changing `departureTime` re-checks BR4.
+- Before the first booking: times and fares may change. Changing only `departureTime` re-derives `arrivalTime` from the route (and moves the service `date` to the new Dhaka date); an explicit `arrivalTime` overrides the derivation. `version` increments on every patch.
+- After any booking exists: only `status` may change (`scheduled` ↔ `cancelled` is not allowed here; use cancel), and fare/time edits are rejected (`409 SCHEDULE_LOCKED`) because fares are snapshotted into bookings. The one allowed status path after bookings is `scheduled → completed`.
+- Setting `status: "cancelled"` via PATCH is always rejected (`409 SCHEDULE_LOCKED`); use the cancel endpoint with a reason. Cancelled schedules cannot be edited at all.
+- Changing `departureTime` re-checks BR4 (overlap returns `409 CONFLICT`, path `departureTime`) and requires a future departure.
 
 Cancel:
 
 - Body: `{ "reason": "Track maintenance" }`.
 - `202 Accepted` with `{ jobId, scheduleId, status: "cancelling", confirmedBookings, refundsQueued }`.
-- The worker cancels all non-terminal bookings, releases intervals, marks payments `refund_pending`, and queues refunds through the outbox. The HTTP request never waits for gateway refunds.
-- Idempotent: a second call returns the existing job summary.
-- Errors: `404`, `409 SCHEDULE_ALREADY_CANCELLED`, `422 REASON_REQUIRED`.
+- The worker cancels all non-terminal bookings, releases intervals, marks payments `refund_pending`, and queues refunds through the outbox. The HTTP request never waits for gateway refunds. Until the booking stage ships, there are no bookings to fan out: counts are read from the `bookings` collection (0), the transition to `cancelled` is synchronous, and the response additionally includes `heldBookings`.
+- A second call on an already cancelled schedule returns `409 SCHEDULE_ALREADY_CANCELLED` (the summary is not replayed).
+- Errors: `404`, `409 SCHEDULE_ALREADY_CANCELLED`, `409 SCHEDULE_NOT_SCHEDULED` (completed), `422 REASON_REQUIRED` (missing, or under 3 characters after trimming).
 
 Repair inventory:
 
@@ -1453,11 +1483,13 @@ Response includes per schedule: `seatsTotal`, `seatsConfirmed`, `seatsHeld`, `lo
 | `NOT_CANCELLABLE` | 409 | no | Booking cannot be cancelled in its current state |
 | `SCHEDULE_NOT_BOOKABLE` | 409 | no | Schedule is cancelled/completed or departed |
 | `SCHEDULE_ALREADY_CANCELLED` | 409 | no | Idempotent cancel of an already cancelled schedule |
-| `SCHEDULE_LOCKED` | 409 | no | Schedule has bookings; immutable fields cannot change |
-| `STATION_IN_USE` | 409 | no | Station is referenced by a route |
-| `TRAIN_IN_USE` | 409 | no | Train is referenced by schedules/coaches |
-| `ROUTE_IN_USE` | 409 | no | Route is referenced by schedules |
-| `COACH_LAYOUT_LOCKED` | 409 | no | Coach class/seat count already published |
+| `SCHEDULE_LOCKED` | 409 | no | Schedule has bookings (or is cancelled); immutable fields cannot change, and PATCH cannot set `cancelled` |
+| `SCHEDULE_NOT_SCHEDULED` | 409 | no | Operation requires the `scheduled` status (publish, repair, cancel) |
+| `CONFLICT` | 409 | no | Unique field already in use (`details[].path`), such as station code, train number, or coach code within a train |
+| `STATION_IN_USE` | 409 | no | Station is referenced by a route stop; retire it instead |
+| `TRAIN_IN_USE` | 409 | no | Train is referenced by a coach or schedule; retire it instead |
+| `ROUTE_IN_USE` | 409 | no | Route is referenced by a schedule; stop changes are rejected |
+| `COACH_LAYOUT_LOCKED` | 409 | no | Coach class, seat count, or column layout is locked once a schedule exists |
 | `VERSION_CONFLICT` | 409 | no | `If-Match` version is stale |
 | `IDEMPOTENCY_KEY_REUSED` | 409 | no | Same key, different payload |
 | `PAYMENT_INITIATION_IN_PROGRESS` | 409 | yes | An unexpired initiation lease exists |

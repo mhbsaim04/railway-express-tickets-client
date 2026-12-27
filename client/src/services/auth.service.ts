@@ -1,4 +1,7 @@
 import { authClient } from "@/lib/auth-client";
+import { clearAccessToken, getAccessToken } from "./token-store";
+
+export { getAccessToken };
 
 export interface AuthServiceError {
   code: string;
@@ -50,6 +53,8 @@ function networkError(): AuthServiceError {
 export async function signUpWithEmail(
   input: SignUpInput,
 ): Promise<AuthServiceResult<{ userId: string | null }>> {
+  // A previous account's cached JWT must never leak into a new session.
+  clearAccessToken();
   try {
     const { data, error } = await authClient.signUp.email({
       name: input.name,
@@ -70,6 +75,7 @@ export async function signUpWithEmail(
 export async function signInWithEmail(
   input: SignInInput,
 ): Promise<AuthServiceResult<{ userId: string | null }>> {
+  clearAccessToken();
   try {
     const { data, error } = await authClient.signIn.email({
       email: input.email,
@@ -88,6 +94,7 @@ export async function signInWithEmail(
 }
 
 export async function signOutCurrentUser(): Promise<AuthServiceResult<null>> {
+  clearAccessToken();
   try {
     const { error } = await authClient.signOut();
     if (error) {
@@ -96,24 +103,11 @@ export async function signOutCurrentUser(): Promise<AuthServiceResult<null>> {
     return { ok: true, data: null };
   } catch {
     return { ok: false, error: networkError() };
+  } finally {
+    clearAccessToken();
   }
 }
 
-/**
- * Mints the short-lived API JWT. Callers keep it in memory only; it is never
- * written to localStorage or placed in a URL.
- */
-export async function getAccessToken(): Promise<string | null> {
-  try {
-    const { data, error } = await authClient.token();
-    if (error || !data?.token) return null;
-    return data.token;
-  } catch {
-    return null;
-  }
-}
-
-/** Reactive session state for client components (reads the session cookie). */
 export function useAuthSession() {
   return authClient.useSession();
 }

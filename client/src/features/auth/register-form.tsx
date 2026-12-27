@@ -17,7 +17,7 @@ import {
   AuthTextField,
   FormAlert,
 } from "./auth-fields";
-import { getSafeNextPath } from "./redirect";
+import { DEFAULT_AUTH_DESTINATION, getSafeNextPath } from "./redirect";
 import {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
@@ -113,7 +113,7 @@ export function RegisterForm({ nextParam }: RegisterFormProps) {
   const alertRef = useRef<HTMLDivElement>(null);
 
   const loginHref =
-    nextParam && nextPath !== "/"
+    nextParam && nextPath !== DEFAULT_AUTH_DESTINATION
       ? `/login?next=${encodeURIComponent(nextPath)}`
       : "/login";
 

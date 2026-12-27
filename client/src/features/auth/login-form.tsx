@@ -17,7 +17,7 @@ import {
   AuthTextField,
   FormAlert,
 } from "./auth-fields";
-import { getSafeNextPath } from "./redirect";
+import { DEFAULT_AUTH_DESTINATION, getSafeNextPath } from "./redirect";
 import { validateEmail } from "./validation";
 
 interface LoginFormProps {
@@ -89,7 +89,7 @@ export function LoginForm({ nextParam }: LoginFormProps) {
   const alertRef = useRef<HTMLDivElement>(null);
 
   const registerHref =
-    nextParam && nextPath !== "/"
+    nextParam && nextPath !== DEFAULT_AUTH_DESTINATION
       ? `/register?next=${encodeURIComponent(nextPath)}`
       : "/register";
 

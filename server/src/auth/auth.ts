@@ -2,35 +2,21 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { jwt } from "better-auth/plugins";
 import { client, db } from "../config/db.ts";
+import { env } from "../config/env.ts";
 
-const isProduction = process.env.NODE_ENV === "production";
-
-const trimSlash = (value: string) => value.replace(/\/+$/, "");
+const isProduction = env.isProduction;
 
 // The public app origin. The browser talks to Next.js, which rewrites
 // /api/auth/* to this API, so cookies stay first-party on the app origin.
-const appOrigin = trimSlash(
-  process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
-);
+const appOrigin = env.betterAuthUrl;
 
 const trustedOrigins = Array.from(
-  new Set(
-    [appOrigin, process.env.APP_ORIGIN?.trim()]
-      .filter((origin): origin is string => Boolean(origin))
-      .map(trimSlash),
-  ),
+  new Set([appOrigin, env.appOrigin]),
 );
-
-const secret = process.env.BETTER_AUTH_SECRET;
-if (!secret) {
-  throw new Error(
-    "BETTER_AUTH_SECRET is not set. Add it to server/.env (see server/.env.example).",
-  );
-}
 
 export const auth = betterAuth({
   appName: "Railway Express Tickets",
-  secret,
+  secret: env.betterAuthSecret,
   baseURL: appOrigin,
   basePath: "/api/auth",
   trustedOrigins,

@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, Menu, Ticket, TrainFront, UserRound, X } from "lucide-react";
+import { LogOut, Menu, Ticket, TrainFront, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { getInitials, getRoleLabel, getUserRole } from "@/features/auth/roles";
 import {
   signOutCurrentUser,
   useAuthSession,
@@ -16,6 +17,10 @@ const NAV_ITEMS = [
   { label: "My Bookings", href: "/bookings" },
   { label: "Help", href: "/help" },
 ] as const;
+
+const DASHBOARD_NAV_ITEM = { label: "Dashboard", href: "/dashboard" } as const;
+const ADMIN_NAV_ITEM = { label: "Admin", href: "/admin" } as const;
+const PROFILE_NAV_ITEM = { label: "Profile", href: "/profile" } as const;
 
 function isActive(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";
@@ -31,7 +36,29 @@ export function PublicHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
-  const firstName = user?.name?.trim().split(/\s+/)[0] || "Account";
+  const displayName = user?.name?.trim() || "Passenger";
+  const roleLabel = user ? getRoleLabel(user) : null;
+  const initials = user ? getInitials(user.name) : null;
+  const isAdmin = user ? getUserRole(user) === "admin" : false;
+  // "Admin" only appears for the coarse admin role; the API still enforces
+  // admin access on every route and re-reads users.role on every mutation.
+  const navItems = user
+    ? [
+        NAV_ITEMS[0],
+        DASHBOARD_NAV_ITEM,
+        ...(isAdmin ? [ADMIN_NAV_ITEM] : []),
+        NAV_ITEMS[1],
+        NAV_ITEMS[2],
+        PROFILE_NAV_ITEM,
+        NAV_ITEMS[3],
+      ]
+    : NAV_ITEMS;
+  // The logo already links home, so the signed-in desktop bar drops Home to
+  // keep room for Dashboard/Admin/Profile.
+  const desktopNavItems = user
+    ? navItems.filter((item) => item.href !== "/")
+    : navItems;
+
   const nextQuery =
     pathname !== "/" && pathname !== "/login" && pathname !== "/register"
       ? `?next=${encodeURIComponent(pathname)}`
@@ -109,8 +136,8 @@ export function PublicHeader() {
         </Link>
 
         <nav aria-label="Primary" className="hidden lg:block">
-          <ul className="flex items-center gap-1">
-            {NAV_ITEMS.map((item) => {
+          <ul className="flex items-center gap-0.5">
+            {desktopNavItems.map((item) => {
               const active = isActive(pathname, item.href);
               return (
                 <li key={item.href}>
@@ -118,7 +145,7 @@ export function PublicHeader() {
                     href={item.href}
                     aria-current={active ? "page" : undefined}
                     className={cn(
-                      "relative rounded-full px-4 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                      "relative rounded-full px-3 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                       solid
                         ? "text-muted-foreground hover:bg-muted hover:text-foreground"
                         : "text-white/85 hover:bg-white/10 hover:text-white",
@@ -145,15 +172,46 @@ export function PublicHeader() {
         <div className="hidden items-center gap-2 lg:flex">
           {user ? (
             <>
-              <span
+              <Link
+                href={isAdmin ? "/admin" : "/dashboard"}
+                aria-label={`${isAdmin ? "Admin dashboard" : "Your dashboard"} — ${displayName}, ${roleLabel}`}
                 className={cn(
-                  "inline-flex max-w-44 items-center gap-1.5 rounded-full px-3 py-2 text-sm font-medium",
-                  solid ? "text-foreground" : "text-white",
+                  "inline-flex max-w-48 min-w-0 items-center gap-2.5 rounded-full py-1 pr-4 pl-1.5 transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                  solid
+                    ? "hover:bg-muted"
+                    : "ring-1 ring-white/35 hover:bg-white/10",
                 )}
               >
-                <UserRound aria-hidden className="size-4 shrink-0" />
-                <span className="truncate">{firstName}</span>
-              </span>
+                <span
+                  aria-hidden
+                  className={cn(
+                    "grid size-8 shrink-0 place-items-center rounded-full text-xs font-semibold tracking-wide",
+                    solid
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-white/20 text-white ring-1 ring-white/40",
+                  )}
+                >
+                  {initials}
+                </span>
+                <span className="min-w-0 leading-tight">
+                  <span
+                    className={cn(
+                      "block truncate text-sm font-medium",
+                      solid ? "text-foreground" : "text-white",
+                    )}
+                  >
+                    {displayName}
+                  </span>
+                  <span
+                    className={cn(
+                      "block truncate text-[0.7rem] font-medium",
+                      solid ? "text-muted-foreground" : "text-white/75",
+                    )}
+                  >
+                    {roleLabel}
+                  </span>
+                </span>
+              </Link>
               <button
                 type="button"
                 onClick={handleSignOut}
@@ -204,23 +262,39 @@ export function PublicHeader() {
           </Link>
         </div>
 
-        <button
-          type="button"
-          aria-expanded={menuOpen}
-          aria-controls="public-mobile-nav"
-          aria-label={menuOpen ? "Close menu" : "Open menu"}
-          onClick={() => setMenuOpen((open) => !open)}
-          className={cn(
-            "grid size-10 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none lg:hidden",
-            solid ? "hover:bg-muted" : "hover:bg-white/15",
-          )}
-        >
-          {menuOpen ? (
-            <X aria-hidden className="size-5" />
-          ) : (
-            <Menu aria-hidden className="size-5" />
-          )}
-        </button>
+        <div className="flex items-center gap-1.5 lg:hidden">
+          {user ? (
+            <Link
+              href={isAdmin ? "/admin" : "/dashboard"}
+              aria-label={`${isAdmin ? "Admin dashboard" : "Your dashboard"} — ${displayName}, ${roleLabel}`}
+              className={cn(
+                "grid size-10 place-items-center rounded-full text-xs font-semibold tracking-wide transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                solid
+                  ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                  : "bg-white/15 text-white ring-1 ring-white/40 hover:bg-white/25",
+              )}
+            >
+              {initials}
+            </Link>
+          ) : null}
+          <button
+            type="button"
+            aria-expanded={menuOpen}
+            aria-controls="public-mobile-nav"
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
+            onClick={() => setMenuOpen((open) => !open)}
+            className={cn(
+              "grid size-10 place-items-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              solid ? "hover:bg-muted" : "hover:bg-white/15",
+            )}
+          >
+            {menuOpen ? (
+              <X aria-hidden className="size-5" />
+            ) : (
+              <Menu aria-hidden className="size-5" />
+            )}
+          </button>
+        </div>
       </div>
 
       {menuOpen ? (
@@ -230,7 +304,7 @@ export function PublicHeader() {
         >
           <nav aria-label="Mobile" className="px-4 pt-3 pb-2 sm:px-6">
             <ul className="flex flex-col">
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const active = isActive(pathname, item.href);
                 return (
                   <li key={item.href}>
@@ -259,10 +333,22 @@ export function PublicHeader() {
           </nav>
           <div className="px-4 pt-2 pb-4 sm:px-6">
             {user ? (
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <span className="inline-flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
-                  <UserRound aria-hidden className="size-4 shrink-0" />
-                  <span className="truncate">Signed in as {user.name}</span>
+              <div className="mb-3 flex items-center justify-between gap-3 rounded-xl bg-secondary/60 px-3 py-2.5">
+                <span className="inline-flex min-w-0 items-center gap-2.5">
+                  <span
+                    aria-hidden
+                    className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold tracking-wide text-primary-foreground"
+                  >
+                    {initials}
+                  </span>
+                  <span className="min-w-0 leading-tight">
+                    <span className="block truncate text-sm font-medium text-foreground">
+                      {displayName}
+                    </span>
+                    <span className="block truncate text-xs font-medium text-muted-foreground">
+                      {roleLabel}
+                    </span>
+                  </span>
                 </span>
                 <button
                   type="button"

@@ -1510,6 +1510,7 @@ sequenceDiagram
 | Route | Page | Primary actor | Required states |
 |---|---|---|---|
 | `/` | Home and search | Guest/passenger | Default, validation error |
+| `/dashboard` | Passenger dashboard | Passenger | Loading, empty journeys, session missing |
 | `/search` | Results and filters | Guest/passenger | Loading, empty, error, partial |
 | `/trains/[scheduleId]` | Journey detail | Guest/passenger | Loading, not found, cancelled |
 | `/trains/[scheduleId]/seats` | Seat selection | Passenger | Loading, sold out, seat race, hold expiry |

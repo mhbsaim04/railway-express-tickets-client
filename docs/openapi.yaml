@@ -217,6 +217,13 @@ paths:
         - name: passengers
           in: query
           schema: { type: integer, minimum: 1, maximum: 6 }
+        - name: sort
+          in: query
+          description: "departureAsc (default), departureDesc, durationAsc, fareAsc (by selected class, else cheapest available class), fareDesc"
+          schema:
+            type: string
+            enum: [departureAsc, departureDesc, durationAsc, fareAsc, fareDesc]
+            default: departureAsc
         - $ref: "#/components/parameters/Page"
         - name: limit
           in: query
@@ -300,6 +307,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
   /api/v1/bookings:
     post:
@@ -535,11 +543,31 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
 
   /api/v1/admin/stations:
+    get:
+      tags: [Admin]
+      summary: List stations (admin)
+      description: Includes retired stations; `active=true` matches documents not explicitly retired (`active !== false`).
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 60 }
+        - name: active
+          in: query
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Page"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200": { $ref: "#/components/responses/PaginatedAdminResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [Admin]
       summary: Create a station
       security: [{ BearerAuth: [] }]
-      parameters: [{ $ref: "#/components/parameters/IfMatchOptional" }]
       requestBody:
         required: true
         content:
@@ -551,9 +579,19 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/BadRequest" }
   /api/v1/admin/stations/{id}:
     parameters:
       - $ref: "#/components/parameters/ObjectId"
+    get:
+      tags: [Admin]
+      summary: Get a station (admin)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/AdminResource" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [Admin]
       summary: Update a station
@@ -571,17 +609,41 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/BadRequest" }
     delete:
       tags: [Admin]
-      summary: Retire or hard-delete a station
+      summary: Delete an unreferenced station
+      description: "Hard-deletes and returns `204` only when no route references the station; otherwise `409 STATION_IN_USE` (retire with `PATCH { active: false }`)."
       security: [{ BearerAuth: [] }]
       responses:
-        "204": { description: Station retired or deleted }
+        "204": { description: Station deleted }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
   /api/v1/admin/trains:
+    get:
+      tags: [Admin]
+      summary: List trains (admin)
+      description: Includes `coachCount` and `activeCoachCount` on each train.
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 60 }
+        - name: active
+          in: query
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Page"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200": { $ref: "#/components/responses/PaginatedAdminResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [Admin]
       summary: Create a train
@@ -597,9 +659,19 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/BadRequest" }
   /api/v1/admin/trains/{id}:
     parameters:
       - $ref: "#/components/parameters/ObjectId"
+    get:
+      tags: [Admin]
+      summary: Get a train (admin)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/AdminResource" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [Admin]
       summary: Update a train
@@ -615,41 +687,80 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/BadRequest" }
     delete:
       tags: [Admin]
-      summary: Retire or hard-delete a train
+      summary: Delete an unreferenced train
+      description: "Hard-deletes and returns `204` only when no coach or schedule references the train; otherwise `409 TRAIN_IN_USE` (retire with `PATCH { active: false }`)."
       security: [{ BearerAuth: [] }]
       responses:
-        "204": { description: Train retired or deleted }
+        "204": { description: Train deleted }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
   /api/v1/admin/trains/{id}/coaches:
+    parameters:
+      - $ref: "#/components/parameters/ObjectId"
+    get:
+      tags: [Admin]
+      summary: List coaches on a train (admin)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: active
+          in: query
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Page"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200": { $ref: "#/components/responses/PaginatedAdminResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
     post:
       tags: [Admin]
       summary: Add a coach and generate seats
+      description: Returns `{ coach, seats }` with generated row-major seat numbers (`<row><column letter>`). A retired train returns `400 VALIDATION_ERROR` with path `trainId`.
       security: [{ BearerAuth: [] }]
-      parameters:
-        - $ref: "#/components/parameters/ObjectId"
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: "#/components/schemas/CreateCoachRequest" }
       responses:
-        "201": { description: Coach and seats created }
+        "201":
+          description: Coach and seats created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CoachCreatedResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/BadRequest" }
   /api/v1/admin/coaches/{id}:
     parameters:
       - $ref: "#/components/parameters/ObjectId"
+    get:
+      tags: [Admin]
+      summary: Get a coach (admin)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/AdminResource" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [Admin]
       summary: Update a coach
+      description: Pre-schedule changes to `class`, `seatCount`, or `layout.columns` regenerate the coach's seats. Once any schedule references the train, those fields are locked (`409 COACH_LAYOUT_LOCKED`); only `active` and `layout.rows`/`layout.aisleAfter` (within capacity) may change.
       security: [{ BearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/IfMatchOptional" }]
       requestBody:
@@ -662,18 +773,63 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/BadRequest" }
     delete:
       tags: [Admin]
-      summary: Retire a coach
+      summary: Retire or delete a coach
+      description: "If any schedule references the coach's train, retires the coach (`active: false`, seats kept) and returns `204` (idempotent when already retired). Otherwise deletes the coach and its seats and returns `204`."
       security: [{ BearerAuth: [] }]
       responses:
-        "204": { description: Coach retired }
+        "204": { description: Coach retired or deleted }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "409": { $ref: "#/components/responses/Conflict" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/v1/admin/coaches/{id}/seats:
+    parameters:
+      - $ref: "#/components/parameters/ObjectId"
+    get:
+      tags: [Admin]
+      summary: List seats in a coach (admin)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: active
+          in: query
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Page"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200": { $ref: "#/components/responses/PaginatedAdminResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /api/v1/admin/routes:
+    get:
+      tags: [Admin]
+      summary: List routes (admin)
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 60 }
+        - name: active
+          in: query
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Page"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200": { $ref: "#/components/responses/PaginatedAdminResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [Admin]
       summary: Create a route with ordered stops
@@ -689,12 +845,23 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/BadRequest" }
   /api/v1/admin/routes/{id}:
     parameters:
       - $ref: "#/components/parameters/ObjectId"
+    get:
+      tags: [Admin]
+      summary: Get a route (admin)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/AdminResource" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [Admin]
       summary: Update a route
+      description: Omitting `stops` keeps the current stops and regenerates `pairs`/`totalDistanceKm`. Sending `stops` on a route referenced by any schedule returns `409 ROUTE_IN_USE`.
       security: [{ BearerAuth: [] }]
       parameters: [{ $ref: "#/components/parameters/IfMatchOptional" }]
       requestBody:
@@ -707,21 +874,55 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/BadRequest" }
     delete:
       tags: [Admin]
-      summary: Retire a route
+      summary: Retire or delete a route
+      description: "If any schedule references the route, retires it (`active: false`) and returns `204` (idempotent when already retired). Otherwise hard-deletes and returns `204`."
       security: [{ BearerAuth: [] }]
       responses:
-        "204": { description: Route retired }
+        "204": { description: Route retired or deleted }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "409": { $ref: "#/components/responses/Conflict" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /api/v1/admin/schedules:
+    get:
+      tags: [Admin]
+      summary: List schedules (admin)
+      description: "Sorted by service date then departure. Each row includes `seatsExpected`/`seatsPresent` inventory counts."
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 60 }
+        - name: status
+          in: query
+          schema: { type: string, enum: [scheduled, cancelled, completed] }
+        - name: date
+          in: query
+          schema: { $ref: "#/components/schemas/DateString" }
+        - name: trainId
+          in: query
+          schema: { $ref: "#/components/schemas/ObjectId" }
+        - name: routeId
+          in: query
+          schema: { $ref: "#/components/schemas/ObjectId" }
+        - $ref: "#/components/parameters/Page"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200": { $ref: "#/components/responses/PaginatedAdminResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [Admin]
-      summary: Create a draft schedule and seed inventory
+      summary: Create a schedule and seed inventory
+      description: "Validates BR1–BR5: active train/route, Dhaka service date matching `departureTime`, future departure, derived arrival, no same-train overlap (`409 CONFLICT`), and positive `fareByClass`. Seeds one `seat_inventory` document per seat of the train's active coaches in the same transaction; the response includes `inventorySeeded` and `inventorySeats`."
       security: [{ BearerAuth: [] }]
       requestBody:
         required: true
@@ -729,15 +930,33 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/CreateScheduleRequest" }
       responses:
-        "201": { description: Schedule created and inventory seeded }
+        "201":
+          description: Schedule created and inventory seeded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminScheduleResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
-        "503": { $ref: "#/components/responses/Unavailable" }
+        "415": { $ref: "#/components/responses/BadRequest" }
   /api/v1/admin/schedules/{id}:
     parameters:
       - $ref: "#/components/parameters/ObjectId"
+    get:
+      tags: [Admin]
+      summary: Get a schedule (admin)
+      security: [{ BearerAuth: [] }]
+      responses:
+        "200":
+          description: Schedule with inventory counts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminScheduleResponse" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
     patch:
       tags: [Admin]
       summary: Update a schedule
@@ -750,20 +969,31 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/UpdateScheduleRequest" }
       responses:
-        "200": { $ref: "#/components/responses/AdminResourceUpdated" }
+        "200":
+          description: Schedule updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminScheduleResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/BadRequest" }
   /api/v1/admin/schedules/{id}/publish:
     post:
       tags: [Admin]
       summary: Publish and repair schedule inventory
+      description: "Idempotently seeds any missing `seat_inventory` documents. Does not change schedule status."
       security: [{ BearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/ObjectId"
       responses:
-        "200": { description: Inventory seed/repair result }
+        "200":
+          description: Inventory seed/repair result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SchedulePublishResponse" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -772,6 +1002,7 @@ paths:
     post:
       tags: [Admin]
       summary: Cancel a schedule and queue refunds
+      description: "Requires a `reason` (`422 REASON_REQUIRED` when missing or under 3 characters). Until the booking stage ships, booking counts come from the (empty) bookings collection and the transition to `cancelled` is synchronous; the response also includes `heldBookings`."
       security: [{ BearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/ObjectId"
@@ -781,21 +1012,32 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/AdminScheduleCancelRequest" }
       responses:
-        "202": { description: Cancellation fan-out accepted }
+        "202":
+          description: Cancellation accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScheduleCancelResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "415": { $ref: "#/components/responses/BadRequest" }
         "422": { $ref: "#/components/responses/Unprocessable" }
   /api/v1/admin/schedules/{id}/repair-inventory:
     post:
       tags: [Admin]
       summary: Recreate missing seat inventory documents
+      description: "Same idempotent seeding as publish; existing documents and intervals are untouched. `409 SCHEDULE_NOT_SCHEDULED` unless the schedule is `scheduled`."
       security: [{ BearerAuth: [] }]
       parameters:
         - $ref: "#/components/parameters/ObjectId"
       responses:
-        "200": { description: Inventory repair result }
+        "200":
+          description: Inventory repair result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SchedulePublishResponse" }
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -1211,6 +1453,11 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/AdminResourceResponse" }
+    AdminResource:
+      description: Single admin resource
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AdminResourceResponse" }
     PaginatedAdminResult:
       description: Paginated admin result
       content:
@@ -1544,16 +1791,21 @@ components:
         active: { type: boolean }
     RouteStop:
       type: object
-      required: [idx, station, arrivalOffsetMin, departureOffsetMin, distanceKm]
+      required: [idx, stationId, station, arrivalOffsetMin, departureOffsetMin, distanceKm]
       additionalProperties: false
       properties:
         idx: { type: integer, minimum: 0 }
+        stationId: { $ref: "#/components/schemas/ObjectId" }
         station:
           type: object
-          required: [code, name]
+          nullable: true
+          required: [id, code, name, city]
+          additionalProperties: false
           properties:
+            id: { $ref: "#/components/schemas/ObjectId" }
             code: { type: string, pattern: "^[A-Z]{3,5}$" }
             name: { type: string }
+            city: { type: string }
         arrivalOffsetMin: { type: integer, minimum: 0 }
         departureOffsetMin: { type: integer, minimum: 0 }
         distanceKm: { $ref: "#/components/schemas/DecimalString" }
@@ -1568,14 +1820,15 @@ components:
         operator: { type: string }
     ScheduleSearchResult:
       type: object
-      required: [id, train, route, date, departureTime, arrivalTime, durationMin, status, fareByClass, availability]
+      description: "`departureTime`/`arrivalTime`/`durationMin` describe the requested segment (origin departure offset to destination arrival offset), and `route.distanceKm` is the segment distance. `seatTotals` counts seeded inventory documents per class."
+      required: [id, train, route, date, departureTime, arrivalTime, durationMin, status, fareByClass, availability, seatTotals]
       additionalProperties: false
       properties:
         id: { $ref: "#/components/schemas/ObjectId" }
         train: { $ref: "#/components/schemas/TrainReference" }
         route:
           type: object
-          required: [id, name, origin, destination, fromIdx, toIdx]
+          required: [id, name, origin, destination, fromIdx, toIdx, distanceKm]
           additionalProperties: false
           properties:
             id: { $ref: "#/components/schemas/ObjectId" }
@@ -1584,6 +1837,7 @@ components:
             destination: { type: object, additionalProperties: true }
             fromIdx: { type: integer, minimum: 0 }
             toIdx: { type: integer, minimum: 1 }
+            distanceKm: { $ref: "#/components/schemas/DecimalString" }
         date: { $ref: "#/components/schemas/DateString" }
         departureTime: { $ref: "#/components/schemas/Timestamp" }
         arrivalTime: { $ref: "#/components/schemas/Timestamp" }
@@ -1593,9 +1847,12 @@ components:
         availability:
           type: object
           additionalProperties: { type: integer, minimum: 0 }
+        seatTotals:
+          type: object
+          additionalProperties: { type: integer, minimum: 0 }
     ScheduleDetail:
       type: object
-      required: [id, status, date, departureTime, arrivalTime, train, route, fareByClass, currency, coaches]
+      required: [id, status, date, departureTime, arrivalTime, durationMin, train, route, fareByClass, currency, coaches]
       additionalProperties: false
       properties:
         id: { $ref: "#/components/schemas/ObjectId" }
@@ -1603,14 +1860,16 @@ components:
         date: { $ref: "#/components/schemas/DateString" }
         departureTime: { $ref: "#/components/schemas/Timestamp" }
         arrivalTime: { $ref: "#/components/schemas/Timestamp" }
+        durationMin: { type: integer, minimum: 0 }
         train: { $ref: "#/components/schemas/TrainReference" }
         route:
           type: object
-          required: [id, name, stops]
+          required: [id, name, totalDistanceKm, stops]
           additionalProperties: false
           properties:
             id: { $ref: "#/components/schemas/ObjectId" }
             name: { type: string }
+            totalDistanceKm: { $ref: "#/components/schemas/DecimalString" }
             stops:
               type: array
               minItems: 2
@@ -1631,13 +1890,14 @@ components:
         business: { $ref: "#/components/schemas/DecimalString" }
     CoachSummary:
       type: object
-      required: [id, code, class, seatCount, active]
+      required: [id, code, class, seatCount, layout, active]
       additionalProperties: false
       properties:
         id: { $ref: "#/components/schemas/ObjectId" }
         code: { type: string, minLength: 1, maxLength: 20 }
         class: { $ref: "#/components/schemas/SeatClass" }
         seatCount: { type: integer, minimum: 1, maximum: 120 }
+        layout: { $ref: "#/components/schemas/Layout" }
         active: { type: boolean }
     SeatAvailability:
       type: object
@@ -1653,12 +1913,13 @@ components:
           type: array
           items:
             type: object
-            required: [id, code, class, seats]
+            required: [id, code, class, layout, seats]
             additionalProperties: false
             properties:
               id: { $ref: "#/components/schemas/ObjectId" }
               code: { type: string }
               class: { $ref: "#/components/schemas/SeatClass" }
+              layout: { $ref: "#/components/schemas/Layout" }
               seats:
                 type: array
                 items: { $ref: "#/components/schemas/SeatState" }
@@ -2103,11 +2364,12 @@ components:
         active: { type: boolean }
     Layout:
       type: object
+      description: "`rows * columns` must be at least `seatCount`, and `aisleAfter` must be smaller than `columns`."
       required: [rows, columns, aisleAfter]
       additionalProperties: false
       properties:
-        rows: { type: integer, minimum: 1 }
-        columns: { type: integer, minimum: 1 }
+        rows: { type: integer, minimum: 1, maximum: 120 }
+        columns: { type: integer, minimum: 1, maximum: 12 }
         aisleAfter: { type: integer, minimum: 1 }
     CreateCoachRequest:
       type: object
@@ -2120,10 +2382,13 @@ components:
         layout: { $ref: "#/components/schemas/Layout" }
     UpdateCoachRequest:
       type: object
+      description: At least one field is required. `class`, `seatCount`, and `layout.columns` are rejected with `409 COACH_LAYOUT_LOCKED` once any schedule references the train.
       additionalProperties: false
       properties:
         active: { type: boolean }
         layout: { $ref: "#/components/schemas/Layout" }
+        class: { $ref: "#/components/schemas/SeatClass" }
+        seatCount: { type: integer, minimum: 1, maximum: 120 }
     RouteStopInput:
       type: object
       required: [stationId, sequence, distanceKm, arrivalOffsetMin, departureOffsetMin]
@@ -2143,14 +2408,21 @@ components:
         stops:
           type: array
           minItems: 2
+          maxItems: 200
           items: { $ref: "#/components/schemas/RouteStopInput" }
         active: { type: boolean, default: true }
     UpdateRouteRequest:
       type: object
+      description: At least one field is required. `stops` is rejected with `409 ROUTE_IN_USE` once any schedule references the route.
       additionalProperties: false
       properties:
         name: { type: string, minLength: 1, maxLength: 120 }
         active: { type: boolean }
+        stops:
+          type: array
+          minItems: 2
+          maxItems: 200
+          items: { $ref: "#/components/schemas/RouteStopInput" }
     CreateScheduleRequest:
       type: object
       required: [trainId, routeId, date, departureTime, fareByClass]
@@ -2199,6 +2471,225 @@ components:
             data:
               type: object
               additionalProperties: true
+
+    AdminStation:
+      type: object
+      required: [id, code, name, city, active, version, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/ObjectId" }
+        code: { type: string, pattern: "^[A-Z]{3,5}$" }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        city: { type: string, minLength: 1, maxLength: 120 }
+        active: { type: boolean }
+        version: { type: integer, minimum: 0 }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+
+    AdminTrain:
+      type: object
+      required: [id, number, name, operator, active, version, createdAt, updatedAt, coachCount, activeCoachCount]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/ObjectId" }
+        number: { type: string, minLength: 1, maxLength: 20 }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        operator: { type: string, minLength: 1, maxLength: 120 }
+        active: { type: boolean }
+        version: { type: integer, minimum: 0 }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+        coachCount: { type: integer, minimum: 0 }
+        activeCoachCount: { type: integer, minimum: 0 }
+
+    Coach:
+      type: object
+      required: [id, trainId, code, class, seatCount, layout, active, version, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/ObjectId" }
+        trainId: { $ref: "#/components/schemas/ObjectId" }
+        code: { type: string, minLength: 1, maxLength: 20 }
+        class: { $ref: "#/components/schemas/SeatClass" }
+        seatCount: { type: integer, minimum: 1, maximum: 120 }
+        layout: { $ref: "#/components/schemas/Layout" }
+        active: { type: boolean }
+        version: { type: integer, minimum: 0 }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+
+    Seat:
+      type: object
+      required: [id, trainId, coachId, seatNumber, class, position, active]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/ObjectId" }
+        trainId: { $ref: "#/components/schemas/ObjectId" }
+        coachId: { $ref: "#/components/schemas/ObjectId" }
+        seatNumber: { type: string, pattern: "^[0-9]+[A-Z]+$", example: "3B" }
+        class: { $ref: "#/components/schemas/SeatClass" }
+        position:
+          type: object
+          required: [row, column]
+          additionalProperties: false
+          properties:
+            row: { type: integer, minimum: 1 }
+            column: { type: integer, minimum: 1 }
+        active: { type: boolean }
+
+    CoachCreatedResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [coach, seats]
+              additionalProperties: false
+              properties:
+                coach: { $ref: "#/components/schemas/Coach" }
+                seats:
+                  type: array
+                  items: { $ref: "#/components/schemas/Seat" }
+
+    AdminRouteStop:
+      type: object
+      required: [stationId, sequence, distanceKm, arrivalOffsetMin, departureOffsetMin, station]
+      additionalProperties: false
+      properties:
+        stationId: { $ref: "#/components/schemas/ObjectId" }
+        sequence: { type: integer, minimum: 0 }
+        distanceKm: { $ref: "#/components/schemas/DecimalString" }
+        arrivalOffsetMin: { type: integer, minimum: 0 }
+        departureOffsetMin: { type: integer, minimum: 0 }
+        station:
+          type: object
+          nullable: true
+          required: [id, code, name, city, active]
+          additionalProperties: false
+          properties:
+            id: { $ref: "#/components/schemas/ObjectId" }
+            code: { type: string, pattern: "^[A-Z]{3,5}$" }
+            name: { type: string }
+            city: { type: string }
+            active: { type: boolean }
+
+    AdminRoutePair:
+      type: object
+      required: [fromStationId, toStationId, fromIdx, toIdx, distanceKm]
+      additionalProperties: false
+      properties:
+        fromStationId: { $ref: "#/components/schemas/ObjectId" }
+        toStationId: { $ref: "#/components/schemas/ObjectId" }
+        fromIdx: { type: integer, minimum: 0 }
+        toIdx: { type: integer, minimum: 1 }
+        distanceKm: { $ref: "#/components/schemas/DecimalString" }
+
+    AdminRoute:
+      type: object
+      required: [id, name, stops, pairs, totalDistanceKm, active, version, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/ObjectId" }
+        name: { type: string, minLength: 1, maxLength: 120 }
+        stops:
+          type: array
+          minItems: 2
+          items: { $ref: "#/components/schemas/AdminRouteStop" }
+        pairs:
+          type: array
+          items: { $ref: "#/components/schemas/AdminRoutePair" }
+        totalDistanceKm: { $ref: "#/components/schemas/DecimalString" }
+        active: { type: boolean }
+        version: { type: integer, minimum: 0 }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+
+    AdminSchedule:
+      type: object
+      required: [id, train, route, date, departureTime, arrivalTime, durationMin, status, fareByClass, currency, version, createdAt, updatedAt, seatsExpected, seatsPresent]
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/ObjectId" }
+        train:
+          type: object
+          required: [id, number, name, operator]
+          additionalProperties: false
+          properties:
+            id: { $ref: "#/components/schemas/ObjectId" }
+            number: { type: string }
+            name: { type: string }
+            operator: { type: string }
+        route:
+          type: object
+          required: [id, name]
+          additionalProperties: false
+          properties:
+            id: { $ref: "#/components/schemas/ObjectId" }
+            name: { type: string }
+        date: { $ref: "#/components/schemas/DateString" }
+        departureTime: { $ref: "#/components/schemas/Timestamp" }
+        arrivalTime: { $ref: "#/components/schemas/Timestamp" }
+        durationMin: { type: integer, minimum: 0 }
+        status: { type: string, enum: [scheduled, cancelled, completed] }
+        fareByClass: { $ref: "#/components/schemas/FareByClass" }
+        currency: { type: string, const: BDT }
+        version: { type: integer, minimum: 0 }
+        createdAt: { $ref: "#/components/schemas/Timestamp" }
+        updatedAt: { $ref: "#/components/schemas/Timestamp" }
+        seatsExpected: { type: integer, minimum: 0 }
+        seatsPresent: { type: integer, minimum: 0 }
+        inventorySeeded: { type: integer, minimum: 0 }
+        inventorySeats: { type: integer, minimum: 0 }
+
+    AdminScheduleResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: "#/components/schemas/AdminSchedule" }
+
+    SchedulePublishResult:
+      type: object
+      required: [scheduleId, status, seatsExpected, seatsPresent, created]
+      additionalProperties: false
+      properties:
+        scheduleId: { $ref: "#/components/schemas/ObjectId" }
+        status: { type: string }
+        seatsExpected: { type: integer, minimum: 0 }
+        seatsPresent: { type: integer, minimum: 0 }
+        created: { type: integer, minimum: 0 }
+
+    SchedulePublishResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: "#/components/schemas/SchedulePublishResult" }
+
+    ScheduleCancelResult:
+      type: object
+      required: [jobId, scheduleId, status, confirmedBookings, heldBookings, refundsQueued]
+      additionalProperties: false
+      properties:
+        jobId: { type: string }
+        scheduleId: { $ref: "#/components/schemas/ObjectId" }
+        status: { type: string, const: cancelling }
+        confirmedBookings: { type: integer, minimum: 0 }
+        heldBookings: { type: integer, minimum: 0 }
+        refundsQueued: { type: integer, minimum: 0 }
+
+    ScheduleCancelResponse:
+      allOf:
+        - $ref: "#/components/schemas/SuccessEnvelope"
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: "#/components/schemas/ScheduleCancelResult" }
+
     RevenueReport:
       type: object
       required: [currency, grossPaid, refunds, net, bookingCount, paymentCount, refundCount, buckets]

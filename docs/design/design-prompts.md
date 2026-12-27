@@ -541,7 +541,9 @@ Auth:
 - Errors: field-level for validation, form-level for invalid credentials. Never
   reveal whether an email exists.
 - Loading disables double submit and announces progress.
-- After success, return to the page the user came from.
+- After success, return to the page the user came from, or `/dashboard` when
+  no safe destination was requested. The navbar shows the signed-in user's
+  initials, name, and role.
 
 Profile:
 - Name, email, password change, and session/sign-out.
