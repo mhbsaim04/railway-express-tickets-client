@@ -37,6 +37,7 @@ import {
   type ScheduleSummaryRefs,
 } from "./types.ts";
 import { seedScheduleInventory } from "./inventory.ts";
+import { cancelBookingsForSchedule } from "../booking/bookings.service.ts";
 import type {
   AdminSchedulesQuery,
   CreateScheduleInput,
@@ -640,6 +641,7 @@ export interface CancelResult {
   status: "cancelling";
   confirmedBookings: number;
   heldBookings: number;
+  expiredBookings: number;
   refundsQueued: number;
 }
 
@@ -663,17 +665,6 @@ export async function cancelSchedule(
         "Only a scheduled schedule can be cancelled.",
       );
     }
-
-    const [heldBookings, confirmedBookings] = await Promise.all([
-      bookingsCollection.countDocuments(
-        { scheduleId: id, status: "held" },
-        { session },
-      ),
-      bookingsCollection.countDocuments(
-        { scheduleId: id, status: "confirmed" },
-        { session },
-      ),
-    ]);
 
     const now = new Date();
     const cancelled = await schedulesCollection.findOneAndUpdate(
@@ -701,19 +692,21 @@ export async function cancelSchedule(
       session,
     );
 
-    // Bookings/payments land in a later stage; until then both counts are 0
-    // and cancellation is a synchronous status transition. The 202 summary
-    // shape matches the approved contract, including `refundsQueued` for
-    // confirmed (paid) bookings once payments exist.
-    return {
-      jobId: new ObjectId().toString(),
-      scheduleId: id.toString(),
-      status: "cancelling" as const,
-      confirmedBookings,
-      heldBookings,
-      refundsQueued: confirmedBookings,
-    };
+    return { jobId: new ObjectId().toString() };
   });
 
-  return result;
+  // Fan out to live bookings (BE-019): held bookings release their seats,
+  // confirmed bookings cancel at a 100% refund. Each booking transitions in
+  // its own transaction with quota + event updates.
+  const fanout = await cancelBookingsForSchedule(id, new ObjectId(actor.actorId));
+
+  return {
+    jobId: result.jobId,
+    scheduleId: id.toString(),
+    status: "cancelling" as const,
+    confirmedBookings: fanout.confirmedCancelled,
+    heldBookings: fanout.heldCancelled,
+    expiredBookings: fanout.expired,
+    refundsQueued: fanout.refundsQueued,
+  };
 }

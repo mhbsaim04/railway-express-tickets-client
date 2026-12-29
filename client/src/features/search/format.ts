@@ -106,6 +106,16 @@ export function formatFare(value: string, quantity = 1): string {
   return `৳${grouped}.${fraction}`;
 }
 
+/** Difference of two decimal-string distances, as a decimal string. */
+export function subtractDecimalKm(to: string, from: string): string {
+  const diff = decimalToPaisa(to) - decimalToPaisa(from);
+  const negative = diff < BigInt(0);
+  const abs = negative ? -diff : diff;
+  const whole = abs / BigInt(100);
+  const fraction = (abs % BigInt(100)).toString().padStart(2, "0");
+  return `${negative ? "-" : ""}${whole.toString()}.${fraction}`;
+}
+
 export type AvailabilityTone = "soldout" | "few" | "available";
 
 export function availabilityInfo(

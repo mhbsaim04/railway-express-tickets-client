@@ -70,6 +70,7 @@ export interface BookingCancellationInfo {
 
 export interface Booking {
   id: string;
+  userId: string;
   pnr: string;
   status: BookingStatus;
   paymentStatus: PaymentSummaryStatus;

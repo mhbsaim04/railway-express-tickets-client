@@ -543,6 +543,10 @@ A hold is the **`held` state of a booking**, not a separate resource. This is de
 - Idempotent: repeating the call after release returns `200` with the current state and an empty `releasedSeatIds`.
 - Errors: `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`, `409 BOOKING_NOT_HELD` (booking is already confirmed; use cancellation instead), `409 BOOKING_EXPIRED`.
 
+### 11.3 Expire-holds sweeper
+
+`POST /internal/jobs/expire-holds?limit=<1-500, default 100>` — cleanup only; lazy expiry on every read/confirm path is authoritative (BR21). Auth: `Authorization: Bearer ${CRON_SECRET}` (timing-safe compare). Returns `200 { scanned, expired, at }` after running the same idempotent `expireBooking` routine in bounded batches; a lost race is a no-op. Returns `401` for a missing/wrong secret and `503 SERVICE_UNAVAILABLE` when `CRON_SECRET` is unset. Intended caller: Vercel Cron (deploy config) or an external scheduler; no user session is accepted.
+
 ## 12. Bookings
 
 ### 12.1 Booking object
@@ -668,6 +672,8 @@ Creates a booking **and** acquires the seat holds atomically. This is the only h
 
 The response includes `details` naming the exact seat indexes that failed, so the UI can deselect them.
 
+Stage notes: there is no coupon catalogue in v1, so any supplied `couponCode` is rejected with `422 COUPON_INVALID`. Passenger name/age/ID-number semantics map to `422 INVALID_PASSENGER`; structural failures stay `400 VALIDATION_ERROR`. Missing `seat_inventory` documents surface as `503 INVENTORY_NOT_SEEDED` (repair, then retry) rather than availability guesses. Foreign passengers receive `404 NOT_FOUND` on booking reads and writes (existence hiding, §5.3).
+
 ### 12.3 GET /api/v1/bookings
 
 - Auth: passenger (own bookings) or admin (all, via `/api/v1/admin/bookings`).
@@ -706,7 +712,7 @@ The response includes `details` naming the exact seat indexes that failed, so th
 }
 ```
 
-- `actions` is computed server-side from status, owner, hold expiry, and schedule state. The client must not derive permissions itself.
+- `actions` is computed server-side from status, owner, hold expiry, and schedule state. The client must not derive permissions itself. For a live held booking, `canPay`, `canCancel` (release path), and `canRetryPayment` are true; `canDownloadTicket` is true only when `confirmed`; a confirmed booking is cancellable only before its segment departure.
 - Errors: `401 UNAUTHENTICATED`, `403 FORBIDDEN`, `404 NOT_FOUND`.
 
 ### 12.5 POST /api/v1/bookings/:id/cancel
@@ -751,14 +757,14 @@ The response includes `details` naming the exact seat indexes that failed, so th
 }
 ```
 
-- The refund is executed asynchronously by the outbox worker; this call never waits on the gateway.
+- The refund is executed asynchronously by the outbox worker; this call never waits on the gateway. Until the payment stage ships, cancellation records the policy amount on the booking (`refund_pending`, or `refunded` for a zero refund) and preallocates `refundId`; the `refunds` row and outbox job are created by the payment stage.
 - Errors: `401`, `403`, `404`, `409 NOT_CANCELLABLE` (the booking state does not permit cancellation), `422 AFTER_DEPARTURE`, `422 REFUND_EXCEEDS_CAPTURED`, `503 REFUND_QUEUE_UNAVAILABLE`.
 
 ### 12.6 POST /api/v1/bookings/:id/reconcile-payment
 
 - Auth: owner or admin.
 - Body: none.
-- Purpose: recover a missed or late IPN. The server queries SSLCommerz by `transactionId`, validates through the Order Validation API, and runs the **same** finalization service as the IPN. It never trusts a browser redirect.
+- Purpose: recover a missed or late IPN. The server queries SSLCommerz by `transactionId`, validates through the Order Validation API, and runs the **same** finalization service as the IPN. It never trusts a browser redirect. Implemented query path: `GET /validator/api/merchantTransIDvalidationAPI.php?tran_id=…&store_id=…&store_passwd=…&v=1&format=json` (sandbox host `sandbox.sslcommerz.com`, live `securepay.sslcommerz.com`), preferring the `VALID`/`VALIDATED` entry of the returned `element[]`; the normalized result then goes through the same amount/currency/risk comparisons and finalization as IPN validation. For an expired/cancelled booking with a captured payment the query still runs, so a late capture finalizes as `paid_after_expiry` + refund instead of being invisible.
 - Rate limit: 3 per minute per booking.
 - Response `200`:
 
@@ -905,7 +911,7 @@ Gateway request fields: `store_id`, `store_passwd`, `total_amount`, `currency`, 
 | 504 | `GATEWAY_TIMEOUT` | Ambiguous gateway outcome; the attempt stays `initiating` until the lease expires |
 | 503 | `GATEWAY_UNAVAILABLE` | Network failure before a response |
 
-- Ambiguous outcomes are never retried blindly. After the 30-second lease expires, the server queries the SSLCommerz Transaction Query API by `transactionId` before creating a replacement attempt. Two live gateway sessions for one booking are forbidden.
+- Ambiguous outcomes are never retried blindly. After the 30-second lease expires, the server queries the SSLCommerz Transaction Query API (`merchantTransIDvalidationAPI.php` by `tran_id`) before creating a replacement attempt; a VALID query result finalizes through the same path as IPN validation. Two live gateway sessions for one booking are forbidden.
 
 ```mermaid
 sequenceDiagram
@@ -1303,7 +1309,7 @@ Cancel:
 
 - Body: `{ "reason": "Track maintenance" }`.
 - `202 Accepted` with `{ jobId, scheduleId, status: "cancelling", confirmedBookings, refundsQueued }`.
-- The worker cancels all non-terminal bookings, releases intervals, marks payments `refund_pending`, and queues refunds through the outbox. The HTTP request never waits for gateway refunds. Until the booking stage ships, there are no bookings to fan out: counts are read from the `bookings` collection (0), the transition to `cancelled` is synchronous, and the response additionally includes `heldBookings`.
+- The worker cancels all non-terminal bookings, releases intervals, marks payments `refund_pending`, and queues refunds through the outbox. The HTTP request never waits for gateway refunds. Implemented behaviour: the schedule transitions to `cancelled` synchronously, then every live held booking is released and every confirmed booking is cancelled at a 100% refund under policy `schedule_cancelled` (due holds expire through the lazy routine first); quotas and booking events are updated per booking. The response counts are the actual fan-out results (`heldBookings`, `confirmedBookings`, `expiredBookings`, `refundsQueued`); refund execution itself is queued for the payment stage.
 - A second call on an already cancelled schedule returns `409 SCHEDULE_ALREADY_CANCELLED` (the summary is not replayed).
 - Errors: `404`, `409 SCHEDULE_ALREADY_CANCELLED`, `409 SCHEDULE_NOT_SCHEDULED` (completed), `422 REASON_REQUIRED` (missing, or under 3 characters after trimming).
 
@@ -1327,9 +1333,9 @@ Repair inventory:
 | `from` / `to` | date | `YYYY-MM-DD`, `from <= to`, max range 366 days |
 | `page` / `limit` | int | default 1 / 20, max 100 |
 
-- Response `200`: booking summaries plus `passengerCount`, `seatNumbers`, `paymentStatus`, and `totalFare`.
-- Admin booking detail: `GET /api/v1/bookings/:id` (owner-or-admin policy already permits admin).
-- Admin cancellation uses `POST /api/v1/bookings/:id/cancel` with `{ "reason": "...", "override": true, "refundAmount"?: "0.00" }`. `override` is admin-only and audit-logged; `refundAmount` may not exceed the captured amount (`422 REFUND_EXCEEDS_CAPTURED`).
+- Response `200`: booking summaries plus `userId`, `contact`, `passengerCount`, `seatNumbers` (`"G1 1A"` style), `paymentStatus`, and `totalFare`. The list first persists due hold expiries (bounded sweep), so statuses are authoritative.
+- Admin booking detail: `GET /api/v1/bookings/:id` (owner-or-admin policy already permits admin), and `GET /api/v1/admin/bookings/:id` returns the same detail plus the ordered `booking_events` list (`type`, `fromStatus`, `toStatus`, actor, reason, timestamp).
+- Admin cancellation uses `POST /api/v1/bookings/:id/cancel` with `{ "reason": "...", "override": true, "refundAmount"?: "0.00" }` (admin hold releases use `DELETE /api/v1/bookings/:id/hold`). `override` is admin-only, re-reads `users.role`, and is audit-logged (`booking.override` with actor, reason, before/after); `refundAmount` may not exceed the captured amount (`422 REFUND_EXCEEDS_CAPTURED`).
 
 ### 15.7 Admin payments and refunds
 

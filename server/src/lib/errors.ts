@@ -195,6 +195,76 @@ export const ERROR_CATALOG = {
     retryable: false,
     message: "Refund amount exceeds the captured amount.",
   },
+  INVALID_STORE: {
+    status: 400,
+    retryable: false,
+    message: "The callback does not belong to this store.",
+  },
+  AMOUNT_TOO_SMALL: {
+    status: 422,
+    retryable: false,
+    message: "Amount is below the gateway minimum (10.00 BDT).",
+  },
+  AMOUNT_TOO_LARGE: {
+    status: 422,
+    retryable: false,
+    message: "Amount exceeds the gateway maximum (500000.00 BDT).",
+  },
+  BOOKING_NOT_PAYABLE: {
+    status: 409,
+    retryable: false,
+    message: "This booking cannot be paid in its current state.",
+  },
+  PAYMENT_INITIATION_IN_PROGRESS: {
+    status: 409,
+    retryable: true,
+    message: "A payment session is already being created for this booking.",
+  },
+  PAYMENT_ATTEMPTS_EXHAUSTED: {
+    status: 409,
+    retryable: false,
+    message: "Five payment attempts already exist for this booking.",
+  },
+  PAYMENT_REVIEW_REQUIRED: {
+    status: 409,
+    retryable: false,
+    message: "A captured payment needs admin review before another attempt.",
+  },
+  GATEWAY_REJECTED: {
+    status: 502,
+    retryable: false,
+    message: "The payment gateway rejected this session.",
+  },
+  GATEWAY_TIMEOUT: {
+    status: 504,
+    retryable: true,
+    message: "The gateway did not respond in time; query before retrying.",
+  },
+  GATEWAY_UNAVAILABLE: {
+    status: 503,
+    retryable: true,
+    message: "The payment gateway is unavailable.",
+  },
+  VALIDATION_UNAVAILABLE: {
+    status: 503,
+    retryable: true,
+    message: "Order validation is temporarily unavailable; retry later.",
+  },
+  UNKNOWN_TRANSACTION: {
+    status: 404,
+    retryable: false,
+    message: "No payment exists for this transaction.",
+  },
+  PAYMENT_NOT_FOUND: {
+    status: 404,
+    retryable: false,
+    message: "Payment not found.",
+  },
+  SCHEDULE_CANCELLED: {
+    status: 422,
+    retryable: false,
+    message: "This schedule is no longer bookable.",
+  },
   REASON_REQUIRED: {
     status: 422,
     retryable: false,

@@ -4,7 +4,7 @@
 - Railway ticket booking platform. Simulated inventory and SSLCommerz sandbox only; no real railway APIs.
 - Two independent npm projects: `client/` (Next.js 15) and `server/` (Express 5 + TypeScript ESM under `server/src/`). No root `package.json` or workspace tooling; run npm in each directory.
 - Node `>=20.19` (server `engines`; required by MongoDB 7).
-- Current state: foundation, Better Auth/RBAC (`/api/auth/*`, `/api/v1/me`), public `GET /api/v1/stations`, admin railway master data (`/api/v1/admin/stations`, `/trains`, `/trains/:id/coaches`, `/coaches/:id`, `/coaches/:id/seats`, `/routes`), admin schedules (`/api/v1/admin/schedules` with create/list/detail/PATCH/publish/cancel/repair-inventory and `seat_inventory` seeding), and public train search (`GET /api/v1/schedules`, `/:id`, `/:id/seats`) are implemented, with passenger search/detail UI and the admin schedule editor. Booking/seat holds, payments, tickets, reports, users, and audit-log APIs are not implemented. Do not assume other endpoints exist.
+- Current state: foundation, Better Auth/RBAC (`/api/auth/*`, `/api/v1/me`), public `GET /api/v1/stations`, admin railway master data (`/api/v1/admin/stations`, `/trains`, `/trains/:id/coaches`, `/coaches/:id`, `/coaches/:id/seats`, `/routes`), admin schedules (`/api/v1/admin/schedules` with create/list/detail/PATCH/publish/cancel/repair-inventory, `seat_inventory` seeding, and booking fan-out on cancel), public train search (`GET /api/v1/schedules`, `/:id`, `/:id/seats`), bookings (`POST/GET /api/v1/bookings`, `GET /:id`, `DELETE /:id/hold`, `POST /:id/cancel`, `POST /:id/reconcile-payment` with atomic seat holds, quotas, PNR + idempotency, lazy expiry, and the `POST /internal/jobs/expire-holds` sweeper), admin booking queries (`GET /api/v1/admin/bookings`, `/:id` with events), and SSLCommerz payments (`POST /api/payments/checkout` + `/api/v1/payments/checkout` alias, `POST /api/payments/ipn` (+ alias), `GET /api/payments/:id/status` (+ alias); Hosted Checkout sessions with PNR-as-`tran_id`, Order Validation API mandatory before confirmation, idempotent IPN, refunds/outbox obligations recorded) are implemented, with passenger search/detail/seat-selection/checkout/booking/payment-return UI, the admin schedule editor, and the admin bookings list. Ticket generation/workers, reports, users, and audit-log APIs are not implemented (refund *execution* also pending the outbox worker). Do not assume other endpoints exist. Regression tests live in `server/test/booking/` (`npm test` in `server/`, needs Mongo + API env; payments tests mock the gateway via non-production base-URL overrides; no general runner/CI yet).
 - Contracts live in `docs/architecture.md`, `docs/api-specification.md`, `docs/database-design.md`, and `docs/ui-ux.md`; domain rules are in `docs/PRD.md`, `docs/business-rules.md`, and `docs/workflows.md`. `docs/srs.md` consolidates them into testable requirements (draft until `PLAN-007`). Follow them over older prose.
 
 ## Commands
@@ -25,6 +25,7 @@ npm run dev        # tsx watch src/server.ts
 npm run typecheck  # tsc --noEmit
 npm run build      # tsc -p tsconfig.build.json -> dist/
 npm run start      # node dist/server.js
+npm run test       # booking + payments regression suites (needs Mongo/env)
 ```
 
 - No test runner is configured. Verify with client `lint`/`typecheck`, server `typecheck`/`build`, and scripted/browser checks.
@@ -61,8 +62,8 @@ npm run start      # node dist/server.js
 
 ## Environment
 - Client: `API_ORIGIN` (default `http://localhost:4000`), `NEXT_PUBLIC_APP_URL`.
-- Server (validated now in `server/src/config/env.ts`): `MONGODB_URI`, `MONGODB_DB`, `APP_ORIGIN`, `BETTER_AUTH_SECRET` (min 32 chars), `BETTER_AUTH_URL`, optional `PORT` (default 4000), `JWKS_ORIGIN` (default `http://localhost:$PORT`, or `VERCEL_URL` on Vercel), `VERCEL_URL`, `NODE_ENV`.
-- Server (payment/cron modules not yet implemented, validated when those modules land): `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_SANDBOX`, `SSLCOMMERZ_SUCCESS_URL`, `SSLCOMMERZ_FAIL_URL`, `SSLCOMMERZ_CANCEL_URL`, `SSLCOMMERZ_IPN_URL`, `CRON_SECRET`.
+- Server (validated now in `server/src/config/env.ts`): `MONGODB_URI`, `MONGODB_DB`, `APP_ORIGIN`, `BETTER_AUTH_SECRET` (min 32 chars), `BETTER_AUTH_URL`, optional `PORT` (default 4000), `JWKS_ORIGIN` (default `http://localhost:$PORT`, or `VERCEL_URL` on Vercel), `VERCEL_URL`, `NODE_ENV`, optional `CRON_SECRET` (min 16 chars; required when `NODE_ENV=production`, guards `POST /internal/jobs/expire-holds`).
+- Server (payment module not yet implemented, validated when it lands): `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_SANDBOX`, `SSLCOMMERZ_SUCCESS_URL`, `SSLCOMMERZ_FAIL_URL`, `SSLCOMMERZ_CANCEL_URL`, `SSLCOMMERZ_IPN_URL`.
 - Use `SSLCOMMERZ_IS_SANDBOX` (`true`/`false`). Do not introduce `SSLCOMMERZ_MODE` or `SSLCOMMERZ_IS_LIVE`.
 - Copy `client/.env.example` to `client/.env.local`; copy `server/.env.example` to `server/.env`. Never expose `SSLCOMMERZ_*` or other secrets in the client.
 

@@ -40,6 +40,8 @@ import {
 } from "./quotas.service.ts";
 import { recordBookingEvent } from "./events.service.ts";
 import { expireBookingIfDue, expireDueHoldsForUser } from "./expiry.service.ts";
+import { writeAuditLog } from "../admin/audit.service.ts";
+import type { AuditActor } from "../catalog/stations.service.ts";
 import {
   computePassengerRefund,
   REFUND_ADMIN_OVERRIDE_POLICY,
@@ -81,7 +83,7 @@ interface VisibleBooking {
  * Owner-or-admin visibility. Foreign passengers get 404 (existence must not
  * leak); demoted admins are treated as foreign.
  */
-async function loadVisibleBooking(
+export async function loadVisibleBooking(
   rawId: string,
   ctx: AuthContext,
 ): Promise<VisibleBooking> {
@@ -152,6 +154,7 @@ export interface BookingJourneyDto {
 
 export interface BookingDto {
   id: string;
+  userId: string;
   pnr: string;
   status: string;
   paymentStatus: string;
@@ -247,6 +250,7 @@ function serializeBooking(
     doc.status === "held" || doc.status === "expired";
   return {
     id: doc._id.toString(),
+    userId: doc.userId.toString(),
     pnr: doc.pnr,
     status: doc.status,
     paymentStatus: doc.paymentStatus,
@@ -573,6 +577,23 @@ export async function createBooking(
         const attemptNow = new Date();
         const heldUntil = new Date(attemptNow.getTime() + HOLD_TTL_MS);
 
+        // Re-check schedule state inside the transaction snapshot so a
+        // schedule cancelled concurrently cannot be booked against.
+        const freshSchedule = await schedulesCollection.findOne(
+          { _id: schedule._id },
+          { session, projection: { status: 1, departureTime: 1 } },
+        );
+        if (
+          !freshSchedule ||
+          freshSchedule.status !== "scheduled" ||
+          new Date(freshSchedule.departureTime).getTime() <= attemptNow.getTime()
+        ) {
+          throw new AppError(
+            "SCHEDULE_NOT_BOOKABLE",
+            "This schedule is no longer bookable.",
+          );
+        }
+
         const liveHold = await bookingsCollection.findOne(
           { userId, status: "held" },
           { session, projection: { _id: 1 } },
@@ -852,6 +873,154 @@ export async function getBookingDetail(
   return serializeDetail(booking, seatMap.get(booking._id.toString()) ?? [], new Date());
 }
 
+type BookingActor = { type: "user" | "admin" | "system"; userId?: ObjectId };
+
+/**
+ * Shared held → cancelled transition (release, passenger cancel, admin
+ * override, schedule-cancel fan-out): conditional status update, interval
+ * pull, quota decrement, and one `cancelled` event — optionally an
+ * `audit_logs` row for admin overrides — in a single transaction.
+ */
+async function transitionHeldToCancelled(params: {
+  booking: BookingDoc;
+  cancellation: CancellationDoc;
+  actor: BookingActor;
+  auditActor?: AuditActor | null;
+}): Promise<boolean> {
+  const { booking, cancellation } = params;
+  const now = new Date();
+  return withTransaction(async (session) => {
+    const updated = await bookingsCollection.updateOne(
+      { _id: booking._id, status: "held" },
+      {
+        $set: {
+          status: "cancelled",
+          cancelledAt: now,
+          cancellation,
+          updatedAt: now,
+        },
+        $inc: { version: 1 },
+      },
+      { session },
+    );
+    if (updated.modifiedCount !== 1) return false;
+    await releaseBookingIntervals({
+      scheduleId: booking.scheduleId,
+      bookingId: booking._id,
+      session,
+    });
+    await decrementHeldQuota(session, booking.userId, booking.scheduleId);
+    await recordBookingEvent(session, {
+      bookingId: booking._id,
+      type: "cancelled",
+      fromStatus: "held",
+      toStatus: "cancelled",
+      actor: params.actor,
+      reason: cancellation.reason,
+    });
+    if (params.auditActor) {
+      await writeAuditLog(
+        {
+          ...params.auditActor,
+          action: "booking.override",
+          entityType: "booking",
+          entityId: booking._id,
+          before: { status: "held", paymentStatus: booking.paymentStatus },
+          after: { status: "cancelled", paymentStatus: booking.paymentStatus },
+          reason: cancellation.reason,
+        },
+        session,
+      );
+    }
+    return true;
+  });
+}
+
+/**
+ * Shared confirmed → cancelled transition with refund-policy recording.
+ * Refund execution itself (refunds row + outbox job) lands with the payment
+ * stage; this records the obligation inputs on the booking.
+ */
+async function transitionConfirmedToCancelled(params: {
+  booking: BookingDoc;
+  cancellation: CancellationDoc;
+  paymentStatusAfter: BookingDoc["paymentStatus"];
+  refundPaisa: bigint;
+  actor: BookingActor;
+  auditActor?: AuditActor | null;
+}): Promise<boolean> {
+  const { booking, cancellation } = params;
+  const now = new Date();
+  return withTransaction(async (session) => {
+    const updated = await bookingsCollection.updateOne(
+      { _id: booking._id, status: "confirmed" },
+      {
+        $set: {
+          status: "cancelled",
+          paymentStatus: params.paymentStatusAfter,
+          cancelledAt: now,
+          cancellation,
+          updatedAt: now,
+        },
+        $inc: { version: 1 },
+      },
+      { session },
+    );
+    if (updated.modifiedCount !== 1) return false;
+    await releaseBookingIntervals({
+      scheduleId: booking.scheduleId,
+      bookingId: booking._id,
+      session,
+    });
+    await decrementConfirmedQuota(session, booking.userId, booking.scheduleId);
+    await recordBookingEvent(session, {
+      bookingId: booking._id,
+      type: "cancelled",
+      fromStatus: "confirmed",
+      toStatus: "cancelled",
+      actor: params.actor,
+      reason: cancellation.reason,
+      metadata: {
+        refundPolicy: cancellation.refundPolicy,
+        refundAmount: minorToDecimal(params.refundPaisa),
+      },
+    });
+    if (cancellation.refundId) {
+      await recordBookingEvent(session, {
+        bookingId: booking._id,
+        type: "refund_queued",
+        fromStatus: "cancelled",
+        toStatus: "cancelled",
+        actor: params.actor,
+        metadata: {
+          refundId: cancellation.refundId.toString(),
+          amount: minorToDecimal(params.refundPaisa),
+        },
+      });
+    }
+    if (params.auditActor) {
+      await writeAuditLog(
+        {
+          ...params.auditActor,
+          action: "booking.override",
+          entityType: "booking",
+          entityId: booking._id,
+          before: { status: "confirmed", paymentStatus: booking.paymentStatus },
+          after: {
+            status: "cancelled",
+            paymentStatus: params.paymentStatusAfter,
+            refundPolicy: cancellation.refundPolicy,
+            refundAmount: minorToDecimal(params.refundPaisa),
+          },
+          reason: cancellation.reason,
+        },
+        session,
+      );
+    }
+    return true;
+  });
+}
+
 export interface ReleaseHoldResult {
   bookingId: string;
   status: string;
@@ -863,6 +1032,7 @@ export interface ReleaseHoldResult {
 export async function releaseHold(
   ctx: AuthContext,
   rawId: string,
+  requestId?: string,
 ): Promise<ReleaseHoldResult> {
   const visible = await loadVisibleBooking(rawId, ctx);
   let booking = visible.booking;
@@ -908,38 +1078,17 @@ export async function releaseHold(
     override: !visible.isOwner,
   };
 
-  const released = await withTransaction(async (session) => {
-    const updated = await bookingsCollection.updateOne(
-      { _id: booking._id, status: "held" },
-      {
-        $set: {
-          status: "cancelled",
-          cancelledAt: now,
-          cancellation,
-          updatedAt: now,
+  const released = await transitionHeldToCancelled({
+    booking,
+    cancellation,
+    actor: visible.isOwner ? { type: "user", userId } : { type: "admin", userId },
+    auditActor: visible.isOwner
+      ? null
+      : {
+          actorId: ctx.userId,
+          actorRole: ctx.role,
+          requestId: requestId ?? "unknown",
         },
-        $inc: { version: 1 },
-      },
-      { session },
-    );
-    if (updated.modifiedCount !== 1) return false;
-    await releaseBookingIntervals({
-      scheduleId: booking.scheduleId,
-      bookingId: booking._id,
-      session,
-    });
-    await decrementHeldQuota(session, booking.userId, booking.scheduleId);
-    await recordBookingEvent(session, {
-      bookingId: booking._id,
-      type: "cancelled",
-      fromStatus: "held",
-      toStatus: "cancelled",
-      actor: visible.isOwner
-        ? { type: "user", userId }
-        : { type: "admin", userId },
-      reason: "hold_released",
-    });
-    return true;
   });
 
   if (!released) {
@@ -1013,6 +1162,7 @@ export async function cancelBooking(
   ctx: AuthContext,
   rawId: string,
   input: CancelBookingInput,
+  requestId?: string,
 ): Promise<CancelBookingResult> {
   const visible = await loadVisibleBooking(rawId, ctx);
   let booking = visible.booking;
@@ -1065,36 +1215,13 @@ export async function cancelBooking(
       refundId: null,
       override: !visible.isOwner,
     };
-    const done = await withTransaction(async (session) => {
-      const updated = await bookingsCollection.updateOne(
-        { _id: booking._id, status: "held" },
-        {
-          $set: {
-            status: "cancelled",
-            cancelledAt: now,
-            cancellation,
-            updatedAt: now,
-          },
-          $inc: { version: 1 },
-        },
-        { session },
-      );
-      if (updated.modifiedCount !== 1) return false;
-      await releaseBookingIntervals({
-        scheduleId: booking.scheduleId,
-        bookingId: booking._id,
-        session,
-      });
-      await decrementHeldQuota(session, booking.userId, booking.scheduleId);
-      await recordBookingEvent(session, {
-        bookingId: booking._id,
-        type: "cancelled",
-        fromStatus: "held",
-        toStatus: "cancelled",
-        actor: visible.isOwner ? { type: "user", userId } : { type: "admin", userId },
-        reason: cancellation.reason,
-      });
-      return true;
+    const done = await transitionHeldToCancelled({
+      booking,
+      cancellation,
+      actor: visible.isOwner ? { type: "user", userId } : { type: "admin", userId },
+      auditActor: visible.isOwner
+        ? null
+        : { actorId: ctx.userId, actorRole: ctx.role, requestId: requestId ?? "unknown" },
     });
     if (!done) {
       return cancelResultFromDoc(await reloadBooking(booking._id));
@@ -1162,48 +1289,15 @@ export async function cancelBooking(
     override: !visible.isOwner,
   };
 
-  const done = await withTransaction(async (session) => {
-    const updated = await bookingsCollection.updateOne(
-      { _id: booking._id, status: "confirmed" },
-      {
-        $set: {
-          status: "cancelled",
-          paymentStatus: paymentStatusAfter,
-          cancelledAt: now,
-          cancellation,
-          updatedAt: now,
-        },
-        $inc: { version: 1 },
-      },
-      { session },
-    );
-    if (updated.modifiedCount !== 1) return false;
-    await releaseBookingIntervals({
-      scheduleId: booking.scheduleId,
-      bookingId: booking._id,
-      session,
-    });
-    await decrementConfirmedQuota(session, booking.userId, booking.scheduleId);
-    await recordBookingEvent(session, {
-      bookingId: booking._id,
-      type: "cancelled",
-      fromStatus: "confirmed",
-      toStatus: "cancelled",
-      actor: visible.isOwner ? { type: "user", userId } : { type: "admin", userId },
-      reason: cancellation.reason,
-      metadata: { refundPolicy: policy, refundAmount: minorToDecimal(refundPaisa) },
-    });
-    if (refundId) {
-      await recordBookingEvent(session, {
-        bookingId: booking._id,
-        type: "refund_queued",
-        fromStatus: "cancelled",
-        toStatus: "cancelled",
-        actor: visible.isOwner ? { type: "user", userId } : { type: "admin", userId },
-        metadata: { refundId: refundId.toString(), amount: minorToDecimal(refundPaisa) },
-      });
-    }
-    return true;
+  const done = await transitionConfirmedToCancelled({
+    booking,
+    cancellation,
+    paymentStatusAfter,
+    refundPaisa,
+    actor: visible.isOwner ? { type: "user", userId } : { type: "admin", userId },
+    auditActor: visible.isOwner
+      ? null
+      : { actorId: ctx.userId, actorRole: ctx.role, requestId: requestId ?? "unknown" },
   });
 
   if (!done) {
@@ -1216,4 +1310,214 @@ export async function cancelBooking(
     cancelledAt: now,
     cancellation,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Schedule-cancellation fan-out (BE-019) and admin booking queries (ADM-005)
+// ---------------------------------------------------------------------------
+
+export interface ScheduleFanoutResult {
+  heldCancelled: number;
+  confirmedCancelled: number;
+  expired: number;
+  refundsQueued: number;
+}
+
+export const SCHEDULE_CANCELLED_POLICY = "schedule_cancelled";
+
+/**
+ * Cancels every non-terminal booking on a schedule after the schedule
+ * itself has been cancelled: live holds release their seats, confirmed
+ * bookings cancel at a 100% refund (api-specification §17.6), due holds
+ * expire through the lazy routine. Runs in bounded passes so a booking
+ * created concurrently with the cancellation is picked up on a later pass.
+ * Refund execution/outbox enqueue lands with the payment stage.
+ */
+export async function cancelBookingsForSchedule(
+  scheduleId: ObjectId,
+  adminUserId: ObjectId,
+): Promise<ScheduleFanoutResult> {
+  const counts: ScheduleFanoutResult = {
+    heldCancelled: 0,
+    confirmedCancelled: 0,
+    expired: 0,
+    refundsQueued: 0,
+  };
+  const actor: BookingActor = { type: "admin", userId: adminUserId };
+
+  for (let pass = 0; pass < 3; pass += 1) {
+    const candidates = await bookingsCollection
+      .find(
+        { scheduleId, status: { $in: ["held", "confirmed"] } },
+        { projection: { _id: 1 } },
+      )
+      .limit(200)
+      .toArray();
+    if (candidates.length === 0) break;
+
+    for (const candidate of candidates) {
+      const booking = await bookingsCollection.findOne({ _id: candidate._id });
+      if (!booking) continue;
+
+      if (booking.status === "held") {
+        const expired = await expireBookingIfDue(booking._id, new Date(), actor);
+        if (expired) {
+          counts.expired += 1;
+          continue;
+        }
+        const current = await reloadBooking(booking._id);
+        if (current.status !== "held") continue;
+        const cancellation: CancellationDoc = {
+          reason: "schedule_cancelled",
+          requestedBy: adminUserId,
+          refundPolicy: REFUND_NONE_POLICY,
+          refundAmount: Decimal128.fromString("0.00"),
+          refundId: null,
+          override: true,
+        };
+        if (await transitionHeldToCancelled({ booking: current, cancellation, actor })) {
+          counts.heldCancelled += 1;
+        }
+      } else if (booking.status === "confirmed") {
+        const refundPaisa = decimal128ToMinor(booking.totalFare);
+        const cancellation: CancellationDoc = {
+          reason: "schedule_cancelled",
+          requestedBy: adminUserId,
+          refundPolicy: SCHEDULE_CANCELLED_POLICY,
+          refundAmount: booking.totalFare,
+          refundId: refundPaisa > BigInt(0) ? new ObjectId() : null,
+          override: true,
+        };
+        const done = await transitionConfirmedToCancelled({
+          booking,
+          cancellation,
+          paymentStatusAfter: refundPaisa === BigInt(0) ? "refunded" : "refund_pending",
+          refundPaisa,
+          actor,
+        });
+        if (done) {
+          counts.confirmedCancelled += 1;
+          if (refundPaisa > BigInt(0)) counts.refundsQueued += 1;
+        }
+      }
+    }
+  }
+
+  return counts;
+}
+
+export interface AdminBookingListQuery {
+  pnr?: string;
+  status?: BookingDoc["status"];
+  paymentStatus?: BookingDoc["paymentStatus"];
+  scheduleId?: string;
+  userId?: string;
+  from?: string;
+  to?: string;
+  page: number;
+  limit: number;
+}
+
+export interface AdminBookingSummaryDto extends BookingSummaryDto {
+  userId: string;
+  contact: { name: string; email: string; phone: string };
+  passengerCount: number;
+  seatNumbers: string[];
+}
+
+export async function listAdminBookings(query: AdminBookingListQuery) {
+  const filter: Filter<BookingDoc> = {};
+  if (query.pnr) filter.pnr = query.pnr;
+  if (query.status) filter.status = query.status;
+  if (query.paymentStatus) filter.paymentStatus = query.paymentStatus;
+  if (query.scheduleId) filter.scheduleId = new ObjectId(query.scheduleId);
+  if (query.userId) filter.userId = new ObjectId(query.userId);
+  if (query.from || query.to) {
+    filter.createdAt = {};
+    if (query.from) filter.createdAt.$gte = new Date(`${query.from}T00:00:00.000Z`);
+    if (query.to) filter.createdAt.$lte = new Date(`${query.to}T23:59:59.999Z`);
+  }
+
+  const skip = (query.page - 1) * query.limit;
+  const [total, docs] = await Promise.all([
+    bookingsCollection.countDocuments(filter),
+    bookingsCollection
+      .find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(query.limit)
+      .toArray(),
+  ]);
+
+  const seatMap = await seatDtosForBookings(docs);
+  const now = new Date();
+  const items: AdminBookingSummaryDto[] = docs.map((doc) => {
+    const full = serializeBooking(doc, [], now);
+    const seats = seatMap.get(doc._id.toString()) ?? [];
+    return {
+      id: full.id,
+      userId: full.userId,
+      pnr: full.pnr,
+      status: full.status,
+      paymentStatus: full.paymentStatus,
+      journey: full.journey,
+      totalFare: full.totalFare,
+      currency: full.currency,
+      holdExpiresAt: full.holdExpiresAt,
+      holdSecondsRemaining: full.holdSecondsRemaining,
+      departureTime: full.journey.departureTime,
+      createdAt: full.createdAt,
+      contact: doc.contact,
+      passengerCount: doc.passengers.length,
+      seatNumbers: seats.map((seat) => `${seat.coachCode} ${seat.seatNumber}`.trim()),
+    };
+  });
+
+  return { items, total, page: query.page, limit: query.limit };
+}
+
+export interface AdminBookingEventDto {
+  type: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  actorType: string;
+  actorUserId: string | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface AdminBookingDetailDto extends BookingDetailDto {
+  events: AdminBookingEventDto[];
+}
+
+export async function getAdminBookingDetail(
+  rawId: string,
+): Promise<AdminBookingDetailDto> {
+  const id = tryParseObjectId(rawId);
+  if (!id) throw notFound("Booking not found.");
+  let booking = await bookingsCollection.findOne({ _id: id });
+  if (!booking) throw notFound("Booking not found.");
+  if (booking.status === "held") {
+    await expireBookingIfDue(booking._id, new Date(), { type: "system" });
+    booking = await reloadBooking(booking._id);
+  }
+  const [seatMap] = await Promise.all([seatDtosForBookings([booking])]);
+  const detail = serializeDetail(booking, seatMap.get(booking._id.toString()) ?? [], new Date());
+  const events = await db
+    .collection("booking_events")
+    .find({ bookingId: booking._id })
+    .sort({ createdAt: 1, _id: 1 })
+    .toArray();
+  return {
+    ...detail,
+    events: events.map((event: any) => ({
+      type: event.type,
+      fromStatus: event.fromStatus ?? null,
+      toStatus: event.toStatus ?? null,
+      actorType: event.actor?.type ?? "system",
+      actorUserId: event.actor?.userId?.toString() ?? null,
+      reason: event.reason ?? null,
+      createdAt: toIsoString(event.createdAt),
+    })),
+  };
 }

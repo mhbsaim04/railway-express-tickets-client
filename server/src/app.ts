@@ -8,6 +8,7 @@ import { errorHandler, notFoundHandler } from "./middleware/error.ts";
 import { requestIdMiddleware } from "./middleware/request-id.ts";
 import router from "./routes/index.ts";
 import jobsRouter from "./routes/jobs.ts";
+import paymentsRouter from "./routes/payments.ts";
 import { healthHandler } from "./routes/health.ts";
 
 const app: Express = express();
@@ -42,6 +43,9 @@ app.use(express.json({ limit: "1mb" }));
 
 app.get("/health", healthHandler);
 app.use("/internal/jobs", jobsRouter);
+// SSLCommerz alias: same handlers as /api/v1/payments/* (configured in the
+// gateway dashboard and IPN URL). The IPN route parses form bodies itself.
+app.use("/api/payments", paymentsRouter);
 app.use("/api/v1", router);
 
 app.get("/", (_req: Request, res: Response) => {

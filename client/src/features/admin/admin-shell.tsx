@@ -70,7 +70,7 @@ const NAV_SECTIONS: NavSection[] = [
   {
     heading: "Operations",
     items: [
-      { label: "Bookings", icon: Ticket, soon: true },
+      { label: "Bookings", href: "/admin/bookings", icon: Ticket },
       { label: "Payments", icon: CreditCard, soon: true },
     ],
   },

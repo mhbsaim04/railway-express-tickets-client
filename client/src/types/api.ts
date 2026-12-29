@@ -1,5 +1,6 @@
 export interface ApiMeta {
   requestId: string;
+  idempotentReplay?: boolean;
   page?: number;
   limit?: number;
   total?: number;

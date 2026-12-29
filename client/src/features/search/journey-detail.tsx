@@ -674,15 +674,27 @@ export function JourneyDetail({
             ) : (
               <p className="mt-4 text-sm text-destructive">{segmentError ?? "Pick a valid segment."}</p>
             )}
-            <a
-              href="#seat-map"
-              className="mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+            <Link
+              href={`/trains/${journey.id}/seats?${new URLSearchParams({
+                ...(search.origin ? { origin: search.origin } : {}),
+                ...(search.destination ? { destination: search.destination } : {}),
+                ...(search.date ? { date: search.date } : {}),
+                fromIdx: String(fromIdx),
+                toIdx: String(toIdx),
+                passengers: String(passengers),
+                ...(selectedClass !== "all" ? { class: selectedClass } : {}),
+              }).toString()}`}
+              aria-disabled={!isBookable ? true : undefined}
+              className={cn(
+                "mt-5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none",
+                !isBookable && "pointer-events-none opacity-50",
+              )}
             >
-              View seats for this segment
-            </a>
+              Choose seats for this segment
+            </Link>
             <p className="mt-3 text-xs text-muted-foreground">
-              Seat selection and booking open in the next stage; availability here is live
-              and advisory until then.
+              Pick seats, confirm passenger details, and they are held for 10 minutes
+              while you pay in the next step.
             </p>
           </section>
 

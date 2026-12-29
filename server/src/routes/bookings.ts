@@ -17,6 +17,7 @@ import {
   createBookingSchema,
   listBookingsQuerySchema,
 } from "../modules/booking/schemas.ts";
+import { reconcileBookingPayment } from "../modules/payments/payments.service.ts";
 
 const router = Router();
 
@@ -85,7 +86,13 @@ router.get("/:id", ...requireAuth, async (req, res) => {
 
 /** DELETE /api/v1/bookings/:id/hold — release a live hold. */
 router.delete("/:id/hold", ...requireBearerAuth, async (req, res) => {
-  const result = await releaseHold(contextFrom(req), rawId(req));
+  const result = await releaseHold(contextFrom(req), rawId(req), req.requestId);
+  sendSuccess(req, res, result);
+});
+
+/** POST /api/v1/bookings/:id/reconcile-payment — query gateway + finalize idempotently. */
+router.post("/:id/reconcile-payment", ...requireBearerAuth, async (req, res) => {
+  const result = await reconcileBookingPayment(contextFrom(req), rawId(req));
   sendSuccess(req, res, result);
 });
 
@@ -96,7 +103,7 @@ router.post(
   requireJsonBody,
   async (req, res) => {
     const input = parseInput(cancelBookingSchema, req.body ?? {}, "body");
-    const result = await cancelBooking(contextFrom(req), rawId(req), input);
+    const result = await cancelBooking(contextFrom(req), rawId(req), input, req.requestId);
     sendSuccess(req, res, result);
   },
 );

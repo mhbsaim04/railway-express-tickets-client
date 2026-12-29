@@ -1080,6 +1080,45 @@ paths:
         "401": { $ref: "#/components/responses/Unauthenticated" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /api/v1/admin/bookings/{id}:
+    get:
+      tags: [Admin]
+      summary: Get any booking with its event history (admin)
+      description: "Same detail as GET /api/v1/bookings/{id} plus the ordered `events` list. Lazy expiry is persisted before responding."
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ObjectId"
+      responses:
+        "200":
+          description: Booking detail with events
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/BookingDetailResponse"
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          events:
+                            type: array
+                            items:
+                              type: object
+                              required: [type, fromStatus, toStatus, actorType, actorUserId, reason, createdAt]
+                              additionalProperties: false
+                              properties:
+                                type: { type: string }
+                                fromStatus: { type: ["string", "null"] }
+                                toStatus: { type: ["string", "null"] }
+                                actorType: { type: string }
+                                actorUserId: { type: ["string", "null"] }
+                                reason: { type: ["string", "null"] }
+                                createdAt: { $ref: "#/components/schemas/Timestamp" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /api/v1/admin/payments:
     get:
       tags: [Admin]
@@ -1329,6 +1368,39 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HealthResponse" }
+
+  /internal/jobs/expire-holds:
+    post:
+      tags: [Jobs]
+      summary: Expire due seat holds (cleanup sweeper)
+      description: "Protected by `Authorization: Bearer ${CRON_SECRET}`. Lazy expiry on read paths is authoritative; this job only persists transitions in bounded batches (`?limit=` 1-500, default 100) and returns `{ scanned, expired, at }`. Returns `503` when `CRON_SECRET` is unset."
+      security: []
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+      responses:
+        "200":
+          description: Sweep result
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/SuccessEnvelope"
+                  - type: object
+                    required: [data]
+                    properties:
+                      data:
+                        type: object
+                        required: [scanned, expired, at]
+                        additionalProperties: false
+                        properties:
+                          scanned: { type: integer, minimum: 0 }
+                          expired: { type: integer, minimum: 0 }
+                          at: { $ref: "#/components/schemas/Timestamp" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "503": { $ref: "#/components/responses/Unavailable" }
 
 components:
   securitySchemes:
@@ -2016,10 +2088,11 @@ components:
         total: { $ref: "#/components/schemas/DecimalString" }
     Booking:
       type: object
-      required: [id, pnr, status, paymentStatus, scheduleId, fromIdx, toIdx, seats, passengers, contact, fareBreakdown, totalFare, currency, holdExpiresAt, holdSecondsRemaining, ticketAvailable, version, createdAt, updatedAt]
+      required: [id, userId, pnr, status, paymentStatus, scheduleId, fromIdx, toIdx, seats, passengers, contact, fareBreakdown, totalFare, currency, holdExpiresAt, holdSecondsRemaining, ticketAvailable, version, createdAt, updatedAt]
       additionalProperties: false
       properties:
         id: { $ref: "#/components/schemas/ObjectId" }
+        userId: { $ref: "#/components/schemas/ObjectId" }
         pnr: { $ref: "#/components/schemas/Pnr" }
         status: { $ref: "#/components/schemas/BookingStatus" }
         paymentStatus: { $ref: "#/components/schemas/PaymentSummaryStatus" }
@@ -2672,7 +2745,7 @@ components:
 
     ScheduleCancelResult:
       type: object
-      required: [jobId, scheduleId, status, confirmedBookings, heldBookings, refundsQueued]
+      required: [jobId, scheduleId, status, confirmedBookings, heldBookings, expiredBookings, refundsQueued]
       additionalProperties: false
       properties:
         jobId: { type: string }
@@ -2680,6 +2753,7 @@ components:
         status: { type: string, const: cancelling }
         confirmedBookings: { type: integer, minimum: 0 }
         heldBookings: { type: integer, minimum: 0 }
+        expiredBookings: { type: integer, minimum: 0 }
         refundsQueued: { type: integer, minimum: 0 }
 
     ScheduleCancelResponse:

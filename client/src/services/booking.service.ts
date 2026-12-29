@@ -91,3 +91,72 @@ export async function cancelBooking(
   );
   return result.data;
 }
+
+// ---------------------------------------------------------------------------
+// Admin booking queries (ADM-005)
+// ---------------------------------------------------------------------------
+
+export interface AdminBookingSummary extends BookingSummary {
+  userId: string;
+  contact: { name: string; email: string; phone: string };
+  passengerCount: number;
+  seatNumbers: string[];
+}
+
+export interface AdminBookingEvent {
+  type: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  actorType: string;
+  actorUserId: string | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface AdminBookingDetail extends BookingDetail {
+  events: AdminBookingEvent[];
+}
+
+export interface AdminListBookingsQuery {
+  pnr?: string;
+  status?: BookingSummary["status"];
+  paymentStatus?: BookingSummary["paymentStatus"];
+  scheduleId?: string;
+  userId?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  limit?: number;
+}
+
+export async function listAdminBookings(
+  query: AdminListBookingsQuery = {},
+  signal?: AbortSignal,
+): Promise<{ items: AdminBookingSummary[]; meta: ApiMeta }> {
+  const result = await apiRequest<AdminBookingSummary[]>(
+    `/admin/bookings${buildQuery({
+      pnr: query.pnr,
+      status: query.status,
+      paymentStatus: query.paymentStatus,
+      scheduleId: query.scheduleId,
+      userId: query.userId,
+      from: query.from,
+      to: query.to,
+      page: query.page,
+      limit: query.limit,
+    })}`,
+    { signal },
+  );
+  return { items: result.data, meta: result.meta };
+}
+
+export async function getAdminBooking(
+  id: string,
+  signal?: AbortSignal,
+): Promise<AdminBookingDetail> {
+  const result = await apiRequest<AdminBookingDetail>(
+    `/admin/bookings/${encodeURIComponent(id)}`,
+    { signal },
+  );
+  return result.data;
+}
